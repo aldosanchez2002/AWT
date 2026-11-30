@@ -107,10 +107,16 @@
                                 <td class="py-2 text-right whitespace-nowrap pr-2">~150</td>
                                 <td class="py-2 text-right whitespace-nowrap">~25g</td>
                             </tr>
+                            <tr>
+                                <td class="py-2 font-medium text-slate-800 whitespace-nowrap pr-2">Snacks (×2)</td>
+                                <td class="py-2 pr-2">Carrots, Cheese Stick, or Greek Yogurt</td>
+                                <td class="py-2 text-right whitespace-nowrap pr-2">~100–150</td>
+                                <td class="py-2 text-right whitespace-nowrap">~5–10g</td>
+                            </tr>
                             <tr class="border-t-2 border-slate-200">
                                 <td class="pt-2 font-bold text-slate-800" colspan="2">Daily total</td>
-                                <td class="pt-2 font-bold text-slate-800 text-right whitespace-nowrap pr-2">~2,200</td>
-                                <td class="pt-2 font-bold text-slate-800 text-right whitespace-nowrap">~165g</td>
+                                <td class="pt-2 font-bold text-slate-800 text-right whitespace-nowrap pr-2">~2,350</td>
+                                <td class="pt-2 font-bold text-slate-800 text-right whitespace-nowrap">~175g</td>
                             </tr>
                         </tbody>
                     </table>
@@ -259,6 +265,8 @@
         let currentCalendarDate = new Date();
         let currentLogs = [];
         let currentMealLogs = [];
+        let currentSnackLogs = [];
+        const SNACK_OPTIONS = ['Carrots', 'Cheese Stick', 'Greek Yogurt'];
 
         const getLogDate = (ts) => {
             if (!ts) return new Date();
@@ -357,6 +365,23 @@
                         <button onclick="saveWeightLog()" class="px-3 py-2 bg-purple-500 hover:bg-purple-600 text-white text-sm font-medium rounded-lg transition-colors">Save</button>
                     </div>`);
             }
+
+            // ── Snacks — 2 per day, any time, pick from 3 options ──
+            [1, 2].forEach(slot => {
+                const snackLog = currentSnackLogs.find(l => l.date === dateStr && l.slot === slot);
+                if (snackLog) {
+                    done.push(completedItem(`Snack ${slot}`, snackLog.food, true));
+                } else {
+                    const btns = SNACK_OPTIONS.map(food =>
+                        `<button onclick="saveSnackLog(${slot},'${food}')" class="px-2.5 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors whitespace-nowrap">${food}</button>`
+                    ).join('');
+                    active.push(`
+                        <div class="p-3 bg-white rounded-xl border border-slate-200 shadow-sm">
+                            <p class="text-sm font-semibold text-slate-800 mb-2">Snack ${slot}</p>
+                            <div class="flex flex-wrap gap-2">${btns}</div>
+                        </div>`);
+                }
+            });
 
             // ── Meals — always interactive; lighter styling before window opens ──
             MEALS.forEach(m => {
@@ -593,11 +618,12 @@
             unsubscribers.forEach(fn => fn());
             unsubscribers = [];
 
-            let dietLogs = [], workoutLogs = [], legacyLogs = [], sleepLogs = [], weightLogs = [], workoutCheckLogs = [], mealLogs = [];
+            let dietLogs = [], workoutLogs = [], legacyLogs = [], sleepLogs = [], weightLogs = [], workoutCheckLogs = [], mealLogs = [], snackLogs = [];
             const refresh = () => {
                 currentLogs = [...dietLogs, ...workoutLogs, ...legacyLogs, ...sleepLogs, ...weightLogs, ...workoutCheckLogs]
                     .sort((a, b) => getMillis(b.timestamp) - getMillis(a.timestamp));
                 currentMealLogs = mealLogs;
+                currentSnackLogs = snackLogs;
                 renderCalendar(currentLogs);
                 updateMonthlySummary(currentLogs);
                 renderWeightChart(currentLogs);
@@ -606,7 +632,8 @@
                 const list = document.getElementById('historyList');
                 const historyEntries = [
                     ...currentLogs.filter(l => l.type !== 'workout_check'),
-                    ...mealLogs.map(ml => ({ ...ml, _isMeal: true }))
+                    ...mealLogs.map(ml => ({ ...ml, _isMeal: true })),
+                    ...snackLogs.map(sl => ({ ...sl, _isSnack: true }))
                 ].sort((a, b) => getMillis(b.timestamp) - getMillis(a.timestamp)).slice(0, 60);
 
                 if (!historyEntries.length) {
@@ -616,7 +643,8 @@
                 list.innerHTML = historyEntries.map(log => {
                     const date = getLogDate(log.timestamp).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
                     let text;
-                    if      (log._isMeal)           text = `<span class="${log.followed ? 'text-emerald-600' : 'text-orange-500'} font-medium">${log.followed ? '✓' : '✗'} ${escapeHtml(log.meal)}:</span> ${log.followed ? 'On plan' : 'Off plan'}`;
+                    if      (log._isSnack)          text = `<span class="text-emerald-600 font-medium">✓ Snack ${log.slot}:</span> ${escapeHtml(log.food)}`;
+                    else if (log._isMeal)           text = `<span class="${log.followed ? 'text-emerald-600' : 'text-orange-500'} font-medium">${log.followed ? '✓' : '✗'} ${escapeHtml(log.meal)}:</span> ${log.followed ? 'On plan' : 'Off plan'}`;
                     else if (log.type === 'diet')    text = `<span class="text-negative font-medium">Diet Break:</span> ${escapeHtml(log.description)}`;
                     else if (log.type === 'sleep')   text = `<span class="text-blue-500 font-medium">Sleep:</span> ${log.hours} hrs`;
                     else if (log.type === 'weight')  text = `<span class="text-purple-500 font-medium">Weight:</span> ${log.weight} lbs`;
@@ -631,7 +659,8 @@
             unsubscribers.push(onSnapshot(collection(db, 'sleep_logs'),   s => { sleepLogs  = s.docs.map(d => ({id: d.id, type: 'sleep',  ...d.data()})); refresh(); }));
             unsubscribers.push(onSnapshot(collection(db, 'weight_logs'),  s => { weightLogs = s.docs.map(d => ({id: d.id, type: 'weight', ...d.data()})); refresh(); }));
             unsubscribers.push(onSnapshot(collection(db, 'workout_checks'), s => { workoutCheckLogs = s.docs.map(d => ({id: d.id, type: 'workout_check', ...d.data()})); refresh(); }));
-            unsubscribers.push(onSnapshot(collection(db, 'meal_logs'),     s => { mealLogs         = s.docs.map(d => ({id: d.id, ...d.data()}));                          refresh(); }));
+            unsubscribers.push(onSnapshot(collection(db, 'meal_logs'),  s => { mealLogs  = s.docs.map(d => ({id: d.id, ...d.data()}));                       refresh(); }));
+            unsubscribers.push(onSnapshot(collection(db, 'snack_logs'), s => { snackLogs = s.docs.map(d => ({id: d.id, type: 'snack', ...d.data()}));           refresh(); }));
         }
 
         window.saveMealLog = async (mealName, followed) => {
@@ -641,6 +670,17 @@
             const docId   = `${currentUser.uid}_${dateStr}_${mealName.replace(/\s+/g,'_')}`;
             try {
                 await setDoc(doc(db, 'meal_logs', docId), { meal: mealName, date: dateStr, followed, userId: currentUser.uid, timestamp: serverTimestamp() });
+            } catch(e) { showToast('DB Error: ' + e.message); }
+        };
+
+        window.saveSnackLog = async (slot, food) => {
+            if (!currentUser) return;
+            const now = new Date();
+            const dateStr = `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`;
+            const docId   = `${currentUser.uid}_${dateStr}_snack${slot}`;
+            try {
+                await setDoc(doc(db, 'snack_logs', docId), { slot, food, date: dateStr, userId: currentUser.uid, timestamp: serverTimestamp() });
+                showToast(`Snack ${slot} logged!`);
             } catch(e) { showToast('DB Error: ' + e.message); }
         };
 
@@ -680,11 +720,18 @@
                 daysData[d2].done++;
             });
 
+            currentSnackLogs.forEach(sl => {
+                if (!sl.date) return;
+                const [y, m2, d2] = sl.date.split('-').map(Number);
+                if (y !== year || m2 - 1 !== month) return;
+                daysData[d2].done++;
+            });
+
             const getExpected = (d, m, y) => {
                 const dow = new Date(y, m, d).getDay();
-                if (dow === 2) return 6;         // Rest: 2 health + 4 meals
-                if (LIFT_DAYS.has(dow)) return 13; // Lift: 2 + 4 + 7
-                return 7;                        // Cardio: 2 + 4 + 1
+                if (dow === 2) return 8;          // Rest: 2 health + 4 meals + 2 snacks
+                if (LIFT_DAYS.has(dow)) return 15; // Lift: 2 + 4 + 7 + 2 snacks
+                return 9;                          // Cardio: 2 + 4 + 1 + 2 snacks
             };
 
             const cells = [];
@@ -785,6 +832,12 @@
             MEALS.forEach(m => {
                 const ml = currentMealLogs.find(l => l.date === dateStr && l.meal === m.name);
                 if (ml) addRow(m.name, ml.followed ? 'On plan' : 'Off plan', ml.followed);
+            });
+
+            // Snacks
+            [1, 2].forEach(slot => {
+                const sl = currentSnackLogs.find(l => l.date === dateStr && l.slot === slot);
+                if (sl) addRow(`Snack ${slot}`, sl.food, true);
             });
 
             // Workout
