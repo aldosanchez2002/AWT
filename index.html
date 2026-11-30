@@ -71,30 +71,10 @@
                 <div id="meals-today-list" class="space-y-2"></div>
             </section>
 
-            <!-- Plan Check-In -->
-            <section id="plan-checkin-section" class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm transition-opacity duration-300">
-                <div class="flex justify-between items-baseline mb-3">
-                    <h2 class="text-lg font-semibold text-slate-800">Plan Check-In</h2>
-                    <span id="checkin-logged-badge" class="hidden text-xs font-medium"></span>
-                </div>
-                <p class="text-sm text-slate-500 mb-3">Did you follow the plan today?</p>
-                <div class="flex gap-3 mb-3">
-                    <button id="btn-followed" onclick="selectPlanStatus(true)" class="flex-1 py-2 px-3 rounded-lg border-2 border-slate-200 text-sm font-medium transition-colors text-slate-600 hover:border-emerald-400 hover:text-emerald-600">✓ Followed</button>
-                    <button id="btn-broke" onclick="selectPlanStatus(false)" class="flex-1 py-2 px-3 rounded-lg border-2 border-slate-200 text-sm font-medium transition-colors text-slate-600 hover:border-red-400 hover:text-red-600">✗ Broke It</button>
-                </div>
-                <div id="break-reason-container" class="hidden mb-3">
-                    <textarea id="breakReasonInput" placeholder="What happened? (optional)" rows="2" class="w-full p-2 border border-slate-300 rounded-lg bg-slate-50 text-sm focus:outline-none focus:ring-2 focus:ring-red-400 resize-none"></textarea>
-                </div>
-                <button id="checkin-save-btn" onclick="savePlanCheckin()" class="hidden w-full bg-primary hover:bg-primaryHover text-white font-medium py-2 px-4 rounded-lg transition-colors text-sm">Save</button>
-            </section>
-
             <!-- Workouts -->
-            <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-5">
-                <h2 class="text-lg font-semibold text-slate-800 border-b border-slate-100 pb-2">Workouts</h2>
-                <div id="workout-container" class="space-y-4"></div>
-                <button id="save-workout-btn" onclick="saveWorkoutSession()" class="w-full bg-primary hover:bg-primaryHover text-white font-medium py-3 rounded-lg transition-colors mt-4">
-                    Save Daily Workout
-                </button>
+            <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                <h2 class="text-lg font-semibold text-slate-800 border-b border-slate-100 pb-2 mb-4">Workouts</h2>
+                <div id="workout-checklist" class="space-y-2"></div>
             </section>
 
             <!-- Calendar -->
@@ -117,7 +97,6 @@
                     <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-negative"></span> Diet Break</span>
                     <span class="flex items-center gap-1"><span class="text-[8px] text-blue-600 font-semibold">7.5</span> Sleep hrs</span>
                     <span class="flex items-center gap-1"><span class="text-[8px] text-purple-600 font-semibold">175</span> Weight lbs</span>
-                    <span class="flex items-center gap-1"><span class="text-[8px] text-emerald-600 font-bold">✓</span><span class="text-[8px] text-orange-500 font-bold">✗</span> Plan</span>
                 </div>
             </section>
 
@@ -387,40 +366,14 @@
         }
 
         // ── Workout form ───────────────────────────────────────────
-        function buildWorkoutForm() {
-            const todayEx = getTodayWorkouts();
-            const container = document.getElementById('workout-container');
-            const saveBtn   = document.getElementById('save-workout-btn');
-            if (!todayEx) {
-                container.innerHTML = '<p class="text-sm text-slate-500 py-2">Rest day — easy walk or full rest.</p>';
-                saveBtn.classList.add('hidden');
-                return;
-            }
-            saveBtn.classList.remove('hidden');
-            container.innerHTML = todayEx.map(w => {
-                const inputsHtml = w.type === 'single'
-                    ? `<input type="number" id="input-${w.id}" min="0" step="any" placeholder="${w.unit}" class="w-full sm:w-24 p-2 border border-slate-300 rounded-lg bg-slate-50 text-center focus:outline-none focus:ring-2 focus:ring-primary">`
-                    : `<div class="flex gap-2 w-full sm:w-auto">
-                        <input type="number" id="weight-${w.id}" min="0" step="any" placeholder="lbs" class="w-full sm:w-16 p-2 border border-slate-300 rounded-lg bg-slate-50 text-center focus:outline-none focus:ring-2 focus:ring-primary">
-                        <input type="number" id="reps-${w.id}" min="0" step="1" placeholder="reps" class="w-full sm:w-16 p-2 border border-slate-300 rounded-lg bg-slate-50 text-center focus:outline-none focus:ring-2 focus:ring-primary">
-                       </div>`;
-                return `
-                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4 border-b border-slate-50 pb-2">
-                        <h3 class="font-medium text-slate-800 text-sm sm:text-base">${w.name}</h3>
-                        <div class="flex items-center gap-2">${inputsHtml}</div>
-                    </div>`;
-            }).join('');
-        }
-
         function initUI() {
-            buildWorkoutForm();
 
             renderCalendar([]);
             renderTodayOverview();
             updateTrackingPosition([]);
-            updateCheckinState([]);
+            renderWorkoutChecklist();
             renderMealsToday([]);
-            setInterval(() => { renderTodayOverview(); updateTrackingPosition(currentLogs); updateCheckinState(currentLogs); renderMealsToday(currentMealLogs); }, 60000);
+            setInterval(() => { renderTodayOverview(); updateTrackingPosition(currentLogs); renderWorkoutChecklist(); renderMealsToday(currentMealLogs); }, 60000);
         }
 
         // ── Tracking position (morning → top, logged → bottom/greyed) ──
@@ -467,58 +420,45 @@
             }
         }
 
-        // ── Plan check-in ─────────────────────────────────────────
-        function updateCheckinState(logs) {
-            const todayStart = new Date();
-            todayStart.setHours(0, 0, 0, 0);
-            const checkinToday = logs.find(l => l.type === 'plan' && getLogDate(l.timestamp) >= todayStart);
-            const section = document.getElementById('plan-checkin-section');
-            const badge   = document.getElementById('checkin-logged-badge');
+        // ── Workout checklist ─────────────────────────────────────
+        function renderWorkoutChecklist() {
+            const now = new Date();
+            const dateStr = `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`;
+            const todayChecks = currentLogs.filter(l => l.type === 'workout_check' && l.date === dateStr);
+            const todayEx = getTodayWorkouts();
+            const container = document.getElementById('workout-checklist');
 
-            if (checkinToday) {
-                section.classList.add('opacity-50');
-                badge.textContent = checkinToday.followed ? '✓ Followed' : '✗ Broke it';
-                badge.className = `text-xs font-medium ${checkinToday.followed ? 'text-emerald-600' : 'text-orange-500'}`;
-                document.getElementById('btn-followed').className = `flex-1 py-2 px-3 rounded-lg border-2 text-sm font-medium transition-colors ${checkinToday.followed ? 'border-emerald-500 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-500'}`;
-                document.getElementById('btn-broke').className    = `flex-1 py-2 px-3 rounded-lg border-2 text-sm font-medium transition-colors ${!checkinToday.followed ? 'border-orange-500 bg-orange-50 text-orange-700' : 'border-slate-200 text-slate-500'}`;
-                if (checkinToday.reason) {
-                    document.getElementById('break-reason-container').classList.remove('hidden');
-                    document.getElementById('breakReasonInput').value = checkinToday.reason;
-                } else {
-                    document.getElementById('break-reason-container').classList.add('hidden');
-                }
-                document.getElementById('checkin-save-btn').classList.add('hidden');
-            } else {
-                section.classList.remove('opacity-50');
-                badge.className = 'hidden text-xs font-medium';
-                document.getElementById('btn-followed').className = 'flex-1 py-2 px-3 rounded-lg border-2 border-slate-200 text-sm font-medium transition-colors text-slate-600 hover:border-emerald-400 hover:text-emerald-600';
-                document.getElementById('btn-broke').className    = 'flex-1 py-2 px-3 rounded-lg border-2 border-slate-200 text-sm font-medium transition-colors text-slate-600 hover:border-red-400 hover:text-red-600';
+            if (!todayEx) {
+                container.innerHTML = '<p class="text-sm text-slate-500 py-2">Rest day — easy walk or full rest.</p>';
+                return;
             }
+
+            const btn = (exId, exName, yes) => {
+                const log    = todayChecks.find(l => l.exerciseId === exId);
+                const active = log ? log.done === yes : false;
+                const base   = 'flex-1 py-1.5 rounded-lg border-2 text-xs font-semibold transition-colors';
+                const cls    = active
+                    ? (yes ? `${base} border-emerald-500 bg-emerald-50 text-emerald-700`
+                           : `${base} border-orange-500 bg-orange-50 text-orange-700`)
+                    : `${base} border-slate-200 text-slate-500 ${yes ? 'hover:border-emerald-300 hover:text-emerald-600' : 'hover:border-red-300 hover:text-red-600'}`;
+                return `<button onclick="saveWorkoutCheck('${exId}','${exName}',${yes})" class="${cls}">${yes ? '✓ Done' : '✗ Skip'}</button>`;
+            };
+
+            container.innerHTML = todayEx.map(w => `
+                <div class="flex items-center gap-3 p-3 rounded-lg border border-slate-100 bg-slate-50">
+                    <p class="flex-1 text-sm font-medium text-slate-700">${w.name}</p>
+                    <div class="flex gap-2 shrink-0">${btn(w.id, w.name, true)}${btn(w.id, w.name, false)}</div>
+                </div>`).join('');
         }
 
-        let selectedPlanStatus = null;
-        window.selectPlanStatus = (followed) => {
-            selectedPlanStatus = followed;
-            document.getElementById('btn-followed').className = `flex-1 py-2 px-3 rounded-lg border-2 text-sm font-medium transition-colors ${followed ? 'border-emerald-500 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-600 hover:border-emerald-400 hover:text-emerald-600'}`;
-            document.getElementById('btn-broke').className    = `flex-1 py-2 px-3 rounded-lg border-2 text-sm font-medium transition-colors ${!followed ? 'border-orange-500 bg-orange-50 text-orange-700' : 'border-slate-200 text-slate-600 hover:border-red-400 hover:text-red-600'}`;
-            document.getElementById('break-reason-container').classList.toggle('hidden', followed);
-            document.getElementById('checkin-save-btn').classList.remove('hidden');
-        };
-
-        let isSavingCheckin = false;
-        window.savePlanCheckin = async () => {
-            if (isSavingCheckin || selectedPlanStatus === null || !currentUser) return;
-            isSavingCheckin = true;
-            const followed = selectedPlanStatus;
-            const reason   = followed ? '' : document.getElementById('breakReasonInput').value.trim();
+        window.saveWorkoutCheck = async (exerciseId, name, done) => {
+            if (!currentUser) return;
+            const now     = new Date();
+            const dateStr = `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`;
+            const docId   = `${currentUser.uid}_${dateStr}_${exerciseId}`;
             try {
-                await addDoc(collection(db, 'plan_logs'), { followed, reason, userId: currentUser.uid, timestamp: serverTimestamp() });
-                selectedPlanStatus = null;
-                document.getElementById('checkin-save-btn').classList.add('hidden');
-                if (!followed) document.getElementById('breakReasonInput').value = '';
-                showToast(followed ? 'Great job sticking to the plan!' : 'Plan break noted.');
+                await setDoc(doc(db, 'workout_checks', docId), { exerciseId, name, date: dateStr, done, type: 'workout_check', userId: currentUser.uid, timestamp: serverTimestamp() });
             } catch(e) { showToast('DB Error: ' + e.message); }
-            finally { isSavingCheckin = false; }
         };
 
         // ── Monthly Summary ────────────────────────────────────────
@@ -530,25 +470,19 @@
 
             label.innerText = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric' }).format(currentCalendarDate);
 
-            let t = {
-                diet: 0,
-                wk: { pushups: 0, planks: 0, running: 0, squats: 0, dumbbellRow: 0, romanianDeadlift: 0, overheadPress: 0 },
-                sleepTotal: 0, sleepCount: 0,
-                weightTotal: 0, weightCount: 0,
-                planFollowed: 0, planTotal: 0
-            };
+            const exDays = {};
+            workouts.forEach(w => exDays[w.id] = new Set());
+
+            let sleepTotal = 0, sleepCount = 0, weightTotal = 0, weightCount = 0;
 
             logs.forEach(log => {
                 const date = getLogDate(log.timestamp);
                 if (date.getFullYear() !== year || date.getMonth() !== month) return;
-                if (log.type === 'diet') t.diet++;
-                else if (log.type === 'workout_session') {
-                    (log.exercises || []).forEach(ex => {
-                        if (t.wk[ex.id] !== undefined) t.wk[ex.id] += (ex.weight ? ex.reps : ex.value);
-                    });
-                } else if (log.type === 'sleep')  { t.sleepTotal  += log.hours;  t.sleepCount++;  }
-                  else if (log.type === 'weight') { t.weightTotal += log.weight; t.weightCount++; }
-                  else if (log.type === 'plan')   { t.planTotal++;  if (log.followed) t.planFollowed++; }
+                if (log.type === 'sleep')          { sleepTotal  += log.hours;  sleepCount++;  }
+                else if (log.type === 'weight')    { weightTotal += log.weight; weightCount++; }
+                else if (log.type === 'workout_check' && log.done && exDays[log.exerciseId]) {
+                    exDays[log.exerciseId].add(log.date);
+                }
             });
 
             const stat = (lbl, val, unit) => `
@@ -557,15 +491,13 @@
                     <p class="text-base sm:text-lg font-black text-slate-800">${val}<span class="text-[10px] ml-0.5 font-normal text-slate-500">${unit}</span></p>
                 </div>`;
 
-            const avgSleep  = t.sleepCount  ? (t.sleepTotal  / t.sleepCount).toFixed(1)  : '—';
-            const avgWeight = t.weightCount ? (t.weightTotal / t.weightCount).toFixed(1) : '—';
+            const avgSleep  = sleepCount  ? (sleepTotal  / sleepCount).toFixed(1)  : '—';
+            const avgWeight = weightCount ? (weightTotal / weightCount).toFixed(1) : '—';
 
-            const planLabel = t.planTotal ? `${t.planFollowed}/${t.planTotal}` : '—';
-            let html = stat('Diet Breaks', t.diet, '');
-            workouts.forEach(w => html += stat(w.name, t.wk[w.id].toFixed(w.id === 'running' ? 1 : 0), w.type === 'single' ? w.unit : 'reps'));
-            html += stat('Avg Sleep',  avgSleep,  t.sleepCount  ? 'hrs' : '');
-            html += stat('Avg Weight', avgWeight, t.weightCount ? 'lbs' : '');
-            html += stat('Plan Kept',  planLabel, t.planTotal   ? ' days' : '');
+            let html = '';
+            workouts.forEach(w => html += stat(w.name, exDays[w.id].size || '—', exDays[w.id].size ? ' days' : ''));
+            html += stat('Avg Sleep',  avgSleep,  sleepCount  ? ' hrs' : '');
+            html += stat('Avg Weight', avgWeight, weightCount ? ' lbs' : '');
             grid.innerHTML = html;
         }
 
@@ -576,14 +508,14 @@
             unsubscribers.forEach(fn => fn());
             unsubscribers = [];
 
-            let dietLogs = [], workoutLogs = [], legacyLogs = [], sleepLogs = [], weightLogs = [], planLogs = [], mealLogs = [];
+            let dietLogs = [], workoutLogs = [], legacyLogs = [], sleepLogs = [], weightLogs = [], workoutCheckLogs = [], mealLogs = [];
             const refresh = () => {
-                currentLogs = [...dietLogs, ...workoutLogs, ...legacyLogs, ...sleepLogs, ...weightLogs, ...planLogs]
+                currentLogs = [...dietLogs, ...workoutLogs, ...legacyLogs, ...sleepLogs, ...weightLogs, ...workoutCheckLogs]
                     .sort((a, b) => getMillis(b.timestamp) - getMillis(a.timestamp));
                 renderCalendar(currentLogs);
                 updateMonthlySummary(currentLogs);
                 updateTrackingPosition(currentLogs);
-                updateCheckinState(currentLogs);
+                renderWorkoutChecklist();
                 currentMealLogs = mealLogs;
                 renderMealsToday(mealLogs);
 
@@ -592,13 +524,12 @@
                     list.innerHTML = '<li class="text-slate-400 italic">No history logged yet.</li>';
                     return;
                 }
-                list.innerHTML = currentLogs.slice(0, 50).map(log => {
+                list.innerHTML = currentLogs.filter(l => l.type !== 'workout_check').slice(0, 50).map(log => {
                     const date = getLogDate(log.timestamp).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
                     let text;
                     if      (log.type === 'diet')    text = `<span class="text-negative font-medium">Diet Break:</span> ${escapeHtml(log.description)}`;
                     else if (log.type === 'sleep')   text = `<span class="text-blue-500 font-medium">Sleep:</span> ${log.hours} hrs`;
                     else if (log.type === 'weight')  text = `<span class="text-purple-500 font-medium">Weight:</span> ${log.weight} lbs`;
-                    else if (log.type === 'plan')    text = `<span class="${log.followed ? 'text-emerald-600' : 'text-orange-500'} font-medium">${log.followed ? '✓ Followed Plan' : '✗ Broke Plan'}</span>${log.reason ? ': ' + escapeHtml(log.reason) : ''}`;
                     else text = `<span class="text-primary font-medium">Workout:</span> ${(log.exercises || []).map(e => e.weight ? `${escapeHtml(e.name)} (${e.weight}lbs x ${e.reps})` : `${escapeHtml(e.name)} (${e.value}${e.unit})`).join(', ')}`;
                     return `<li class="p-3 bg-slate-50 rounded-lg border border-slate-100 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1"><div class="flex-1 text-xs sm:text-sm">${text}</div><div class="text-[10px] text-slate-400 whitespace-nowrap">${date}</div></li>`;
                 }).join('');
@@ -609,8 +540,8 @@
             unsubscribers.push(onSnapshot(collection(db, 'workout_logs'), s => { legacyLogs   = s.docs.map(d => ({id: d.id, type: d.data().type ?? 'workout_session', ...d.data()})); refresh(); }));
             unsubscribers.push(onSnapshot(collection(db, 'sleep_logs'),   s => { sleepLogs  = s.docs.map(d => ({id: d.id, type: 'sleep',  ...d.data()})); refresh(); }));
             unsubscribers.push(onSnapshot(collection(db, 'weight_logs'),  s => { weightLogs = s.docs.map(d => ({id: d.id, type: 'weight', ...d.data()})); refresh(); }));
-            unsubscribers.push(onSnapshot(collection(db, 'plan_logs'),    s => { planLogs  = s.docs.map(d => ({id: d.id, type: 'plan',  ...d.data()})); refresh(); }));
-            unsubscribers.push(onSnapshot(collection(db, 'meal_logs'),    s => { mealLogs  = s.docs.map(d => ({id: d.id, ...d.data()}));                 refresh(); }));
+            unsubscribers.push(onSnapshot(collection(db, 'workout_checks'), s => { workoutCheckLogs = s.docs.map(d => ({id: d.id, type: 'workout_check', ...d.data()})); refresh(); }));
+            unsubscribers.push(onSnapshot(collection(db, 'meal_logs'),     s => { mealLogs         = s.docs.map(d => ({id: d.id, ...d.data()}));                          refresh(); }));
         }
 
         // ── Meals Today ───────────────────────────────────────────
@@ -669,17 +600,17 @@
 
             const daysInMonth = new Date(year, month + 1, 0).getDate();
             const daysData = {};
-            for (let i = 1; i <= daysInMonth; i++) daysData[i] = { workout: false, dietBreak: false, sleep: null, weight: null, plan: null };
+            for (let i = 1; i <= daysInMonth; i++) daysData[i] = { workout: false, dietBreak: false, sleep: null, weight: null };
 
             logs.forEach(log => {
                 const d = getLogDate(log.timestamp);
                 if (d.getFullYear() !== year || d.getMonth() !== month) return;
                 const day = d.getDate();
-                if (log.type === 'workout_session') daysData[day].workout = true;
-                if (log.type === 'diet')            daysData[day].dietBreak = true;
+                if (log.type === 'workout_session')             daysData[day].workout  = true;
+                if (log.type === 'workout_check' && log.done)  daysData[day].workout  = true;
+                if (log.type === 'diet')                        daysData[day].dietBreak = true;
                 if (log.type === 'sleep'  && daysData[day].sleep   === null) daysData[day].sleep   = log.hours;
                 if (log.type === 'weight' && daysData[day].weight  === null) daysData[day].weight  = log.weight;
-                if (log.type === 'plan'   && daysData[day].plan    === null) daysData[day].plan    = log.followed;
             });
 
             const cells = [];
@@ -688,8 +619,7 @@
                 const d = daysData[i];
                 const isToday = (i === now.getDate() && month === now.getMonth() && year === now.getFullYear()) ? 'ring-2 ring-primary ring-offset-1' : '';
                 const indicators = [
-                    d.dietBreak      ? '<span class="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-negative"></span>' : '',
-                    d.plan !== null  ? (d.plan ? '<span class="absolute top-0.5 left-0.5 text-[7px] leading-none text-emerald-600 font-bold">✓</span>' : '<span class="absolute top-0.5 left-0.5 text-[7px] leading-none text-orange-500 font-bold">✗</span>') : '',
+                    d.dietBreak       ? '<span class="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-negative"></span>' : '',
                     d.sleep  !== null ? `<span class="absolute bottom-0.5 left-0.5 text-[7px] leading-none text-blue-600 font-semibold">${d.sleep}</span>`   : '',
                     d.weight !== null ? `<span class="absolute bottom-0.5 right-0.5 text-[7px] leading-none text-purple-600 font-semibold">${d.weight}</span>` : ''
                 ].join('');
@@ -699,35 +629,6 @@
         };
 
         // ── Save actions ───────────────────────────────────────────
-        let isSavingWorkout = false;
-        window.saveWorkoutSession = async () => {
-            if (isSavingWorkout) return;
-            const todayEx = getTodayWorkouts();
-            if (!todayEx) return;
-            const ex = [];
-            todayEx.forEach(w => {
-                if (w.type === 'single') {
-                    const v = parseFloat(document.getElementById(`input-${w.id}`).value);
-                    if (v > 0 && isFinite(v)) ex.push({ id: w.id, name: w.name, value: v, unit: w.unit });
-                } else {
-                    const wt = parseFloat(document.getElementById(`weight-${w.id}`).value);
-                    const r  = parseInt(document.getElementById(`reps-${w.id}`).value);
-                    if (wt > 0 && isFinite(wt) && r > 0 && isFinite(r)) ex.push({ id: w.id, name: w.name, weight: wt, reps: r });
-                }
-            });
-            if (!ex.length) return showToast("Enter at least one exercise.");
-            isSavingWorkout = true;
-            try {
-                await addDoc(collection(db, 'workouts'), { exercises: ex, userId: currentUser.uid, timestamp: serverTimestamp() });
-                todayEx.forEach(w => {
-                    if (w.type === 'single') document.getElementById(`input-${w.id}`).value = '';
-                    else { document.getElementById(`weight-${w.id}`).value = ''; document.getElementById(`reps-${w.id}`).value = ''; }
-                });
-                showToast("Workout saved!");
-            } catch(e) { showToast("DB Error: " + e.message); }
-            finally { isSavingWorkout = false; }
-        };
-
         let isSavingSleep = false;
         window.saveSleepLog = async () => {
             const hours = parseFloat(document.getElementById('sleepInput').value);
