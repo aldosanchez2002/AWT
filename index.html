@@ -92,7 +92,7 @@
             <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-5">
                 <h2 class="text-lg font-semibold text-slate-800 border-b border-slate-100 pb-2">Workouts</h2>
                 <div id="workout-container" class="space-y-4"></div>
-                <button onclick="saveWorkoutSession()" class="w-full bg-primary hover:bg-primaryHover text-white font-medium py-3 rounded-lg transition-colors mt-4">
+                <button id="save-workout-btn" onclick="saveWorkoutSession()" class="w-full bg-primary hover:bg-primaryHover text-white font-medium py-3 rounded-lg transition-colors mt-4">
                     Save Daily Workout
                 </button>
             </section>
@@ -257,6 +257,21 @@
             { id: 'overheadPress', name: 'Overhead Press', type: 'double' }
         ];
 
+        function getTodayWorkouts() {
+            const day = new Date().getDay();
+            if (day === 0) return null; // Sunday: rest
+            if (LIFT_DAYS.has(day)) return [
+                { id: 'squats',           name: 'Squats',             type: 'double' },
+                { id: 'pushups',          name: 'Pushups',            type: 'single', unit: 'reps' },
+                { id: 'planks',           name: 'Planks',             type: 'single', unit: 'min' },
+                { id: 'dumbbellRow',      name: 'Dumbbell Row',       type: 'double' },
+                { id: 'romanianDeadlift', name: 'Romanian Deadlift',  type: 'double' },
+                { id: 'overheadPress',    name: 'Overhead Press',     type: 'double' },
+                { id: 'running',          name: 'Walk',               type: 'single', unit: 'miles' }
+            ];
+            return [{ id: 'running', name: 'Jog', type: 'single', unit: 'miles' }];
+        }
+
         const MEALS = [
             { name: 'Breakfast',        what: '3–4 eggs, smoked salmon, ½ avocado, 1 fruit',       cal: '~800', protein: '~45g', start: 6,  end: 11 },
             { name: 'Lunch',            what: 'Big salad + 6–8 oz protein (fish, chicken…)',        cal: '~550', protein: '~50g', start: 11, end: 17 },
@@ -372,9 +387,17 @@
         }
 
         // ── Workout form ───────────────────────────────────────────
-        function initUI() {
+        function buildWorkoutForm() {
+            const todayEx = getTodayWorkouts();
             const container = document.getElementById('workout-container');
-            container.innerHTML = workouts.map(w => {
+            const saveBtn   = document.getElementById('save-workout-btn');
+            if (!todayEx) {
+                container.innerHTML = '<p class="text-sm text-slate-500 py-2">Rest day — easy walk or full rest.</p>';
+                saveBtn.classList.add('hidden');
+                return;
+            }
+            saveBtn.classList.remove('hidden');
+            container.innerHTML = todayEx.map(w => {
                 const inputsHtml = w.type === 'single'
                     ? `<input type="number" id="input-${w.id}" min="0" step="any" placeholder="${w.unit}" class="w-full sm:w-24 p-2 border border-slate-300 rounded-lg bg-slate-50 text-center focus:outline-none focus:ring-2 focus:ring-primary">`
                     : `<div class="flex gap-2 w-full sm:w-auto">
@@ -387,6 +410,10 @@
                         <div class="flex items-center gap-2">${inputsHtml}</div>
                     </div>`;
             }).join('');
+        }
+
+        function initUI() {
+            buildWorkoutForm();
 
             renderCalendar([]);
             renderTodayOverview();
@@ -675,8 +702,10 @@
         let isSavingWorkout = false;
         window.saveWorkoutSession = async () => {
             if (isSavingWorkout) return;
+            const todayEx = getTodayWorkouts();
+            if (!todayEx) return;
             const ex = [];
-            workouts.forEach(w => {
+            todayEx.forEach(w => {
                 if (w.type === 'single') {
                     const v = parseFloat(document.getElementById(`input-${w.id}`).value);
                     if (v > 0 && isFinite(v)) ex.push({ id: w.id, name: w.name, value: v, unit: w.unit });
@@ -690,7 +719,7 @@
             isSavingWorkout = true;
             try {
                 await addDoc(collection(db, 'workouts'), { exercises: ex, userId: currentUser.uid, timestamp: serverTimestamp() });
-                workouts.forEach(w => {
+                todayEx.forEach(w => {
                     if (w.type === 'single') document.getElementById(`input-${w.id}`).value = '';
                     else { document.getElementById(`weight-${w.id}`).value = ''; document.getElementById(`reps-${w.id}`).value = ''; }
                 });
