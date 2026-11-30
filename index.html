@@ -267,6 +267,7 @@
         let currentMealLogs = [];
         let currentSnackLogs = [];
         const SNACK_OPTIONS = ['Carrots', 'Cheese Stick', 'Greek Yogurt'];
+        let offPlanPendingMeal = null;
 
         const getLogDate = (ts) => {
             if (!ts) return new Date();
@@ -387,10 +388,23 @@
             MEALS.forEach(m => {
                 const mealLog = currentMealLogs.find(l => l.date === dateStr && l.meal === m.name);
                 if (mealLog) {
-                    done.push(completedItem(m.name, mealLog.followed ? 'On plan' : 'Off plan', mealLog.followed));
+                    const val = mealLog.followed ? 'On plan' : (mealLog.notes ? `Off plan · ${mealLog.notes}` : 'Off plan');
+                    done.push(completedItem(m.name, val, mealLog.followed));
+                } else if (offPlanPendingMeal === m.name) {
+                    active.push(`
+                        <div class="p-3 bg-orange-50 border border-orange-200 rounded-xl">
+                            <p class="text-sm font-semibold text-slate-800 mb-0.5">${m.name} — Off plan</p>
+                            <p class="text-xs text-slate-500 mb-2">What did you have instead? <span class="text-slate-400">(optional)</span></p>
+                            <input type="text" id="offPlanInput" placeholder="e.g. Pizza, burger…"
+                                class="w-full p-2 border border-slate-300 rounded-lg bg-white text-sm mb-2 focus:outline-none focus:ring-2 focus:ring-orange-300">
+                            <div class="flex gap-2">
+                                <button onclick="saveOffPlanMeal('${m.name}')" class="flex-1 py-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold rounded-lg transition-colors">Save</button>
+                                <button onclick="skipOffPlanNote('${m.name}')" class="flex-1 py-1.5 border border-slate-200 text-slate-500 text-xs font-semibold rounded-lg hover:bg-slate-100 transition-colors">Skip note</button>
+                            </div>
+                        </div>`);
                 } else {
-                    const on  = `<button onclick="saveMealLog('${m.name}',true)"  class="flex-1 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors">✓ On plan</button>`;
-                    const off = `<button onclick="saveMealLog('${m.name}',false)" class="flex-1 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-red-300 hover:text-red-500 transition-colors">✗ Off plan</button>`;
+                    const on  = `<button onclick="saveMealLog('${m.name}',true)"             class="flex-1 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors">✓ On plan</button>`;
+                    const off = `<button onclick="startOffPlanEntry('${m.name}')" class="flex-1 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-red-300 hover:text-red-500 transition-colors">✗ Off plan</button>`;
                     if (hour >= m.start) {
                         active.push(`
                             <div class="flex items-center gap-3 p-3 bg-white border border-slate-200 shadow-sm rounded-xl">
@@ -463,8 +477,9 @@
             if (!upNextHtml)   upNextHtml = '<p class="text-sm text-slate-400 italic text-center py-6">All done for today!</p>';
 
             // Preserve any in-progress input values across re-render
-            const prevSleep  = document.getElementById('sleepInput')?.value;
-            const prevWeight = document.getElementById('weightInput')?.value;
+            const prevSleep    = document.getElementById('sleepInput')?.value;
+            const prevWeight   = document.getElementById('weightInput')?.value;
+            const prevOffPlan  = document.getElementById('offPlanInput')?.value;
 
             const upnextList       = document.getElementById('upnext-list');
             const completedList    = document.getElementById('completed-list');
@@ -474,8 +489,9 @@
             completedList.innerHTML = done.join('');
             completedSection.classList.toggle('hidden', done.length === 0);
 
-            if (prevSleep  && document.getElementById('sleepInput'))  document.getElementById('sleepInput').value  = prevSleep;
-            if (prevWeight && document.getElementById('weightInput')) document.getElementById('weightInput').value = prevWeight;
+            if (prevSleep   && document.getElementById('sleepInput'))   document.getElementById('sleepInput').value   = prevSleep;
+            if (prevWeight  && document.getElementById('weightInput'))  document.getElementById('weightInput').value  = prevWeight;
+            if (prevOffPlan && document.getElementById('offPlanInput')) document.getElementById('offPlanInput').value = prevOffPlan;
         }
 
         // ── App init ───────────────────────────────────────────────
@@ -663,14 +679,27 @@
             unsubscribers.push(onSnapshot(collection(db, 'snack_logs'), s => { snackLogs = s.docs.map(d => ({id: d.id, type: 'snack', ...d.data()}));           refresh(); }));
         }
 
-        window.saveMealLog = async (mealName, followed) => {
+        window.saveMealLog = async (mealName, followed, notes = '') => {
             if (!currentUser) return;
             const now = new Date();
             const dateStr = `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`;
             const docId   = `${currentUser.uid}_${dateStr}_${mealName.replace(/\s+/g,'_')}`;
             try {
-                await setDoc(doc(db, 'meal_logs', docId), { meal: mealName, date: dateStr, followed, userId: currentUser.uid, timestamp: serverTimestamp() });
+                await setDoc(doc(db, 'meal_logs', docId), { meal: mealName, date: dateStr, followed, notes, userId: currentUser.uid, timestamp: serverTimestamp() });
             } catch(e) { showToast('DB Error: ' + e.message); }
+        };
+
+        window.startOffPlanEntry = (mealName) => { offPlanPendingMeal = mealName; renderTodayTab(); };
+
+        window.saveOffPlanMeal = async (mealName) => {
+            const notes = document.getElementById('offPlanInput')?.value.trim() ?? '';
+            offPlanPendingMeal = null;
+            await saveMealLog(mealName, false, notes);
+        };
+
+        window.skipOffPlanNote = async (mealName) => {
+            offPlanPendingMeal = null;
+            await saveMealLog(mealName, false, '');
         };
 
         window.saveSnackLog = async (slot, food) => {
@@ -699,7 +728,7 @@
 
             logs.forEach(log => {
                 if (log.type === 'workout_check') {
-                    if (!log.date) return;
+                    if (!log.date || !log.done) return;
                     const [y, m2, d2] = log.date.split('-').map(Number);
                     if (y !== year || m2 - 1 !== month) return;
                     daysData[d2].done++;
@@ -714,7 +743,7 @@
             });
 
             currentMealLogs.forEach(ml => {
-                if (!ml.date) return;
+                if (!ml.date || !ml.followed) return;
                 const [y, m2, d2] = ml.date.split('-').map(Number);
                 if (y !== year || m2 - 1 !== month) return;
                 daysData[d2].done++;
