@@ -136,10 +136,12 @@
 
         const workouts = [
             { id: 'pushups', name: 'Pushups', type: 'single', unit: 'reps' },
+            { id: 'planks', name: 'Planks', type: 'single', unit: 'min' },
             { id: 'running', name: 'Running', type: 'single', unit: 'miles' },
-            { id: 'bicepCurls', name: 'Bicep Curls', type: 'double' },
-            { id: 'benchPress', name: 'Bench Press', type: 'double' },
-            { id: 'squats', name: 'Squats', type: 'double' }
+            { id: 'squats', name: 'Squats', type: 'double' },
+            { id: 'dumbbellRow', name: 'Dumbbell Row', type: 'double' },
+            { id: 'romanianDeadlift', name: 'Romanian Deadlift', type: 'double' },
+            { id: 'overheadPress', name: 'Overhead Press', type: 'double' }
         ];
 
         let currentCalendarDate = new Date();
@@ -193,7 +195,7 @@
 
             let monthlyTotals = {
                 diet: 0,
-                wk: { pushups: 0, running: 0, bicepCurls: 0, benchPress: 0, squats: 0 },
+                wk: { pushups: 0, planks: 0, running: 0, squats: 0, dumbbellRow: 0, romanianDeadlift: 0, overheadPress: 0 },
                 sleepTotal: 0, sleepCount: 0,
                 weightTotal: 0, weightCount: 0
             };
