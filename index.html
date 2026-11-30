@@ -195,7 +195,7 @@
                         </ul>
                     </div>
                     <div class="bg-slate-50 border border-slate-100 rounded-lg p-3">
-                        <p class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Sunday — Rest</p>
+                        <p class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Tuesday — Rest</p>
                         <p class="text-xs text-slate-600">• Easy walk or full rest</p>
                     </div>
                     <p class="text-[10px] text-slate-400">Workout window: 5–8 PM daily</p>
@@ -238,7 +238,7 @@
 
         function getTodayWorkouts() {
             const day = new Date().getDay();
-            if (day === 0) return null; // Sunday: rest
+            if (day === 2) return null; // Tuesday: rest
             if (LIFT_DAYS.has(day)) return [
                 { id: 'squats',           name: 'Squats',             type: 'double' },
                 { id: 'pushups',          name: 'Pushups',            type: 'single', unit: 'reps' },
@@ -337,7 +337,7 @@
 
             // Workout context
             const isLift    = LIFT_DAYS.has(now.getDay());
-            const isSun     = now.getDay() === 0;
+            const isSun     = now.getDay() === 2;
             const isWOTime  = hour >= 17 && hour < 20;
 
             const workoutSection = isLift
