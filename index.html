@@ -24,134 +24,184 @@
 
     <div id="toast" role="status" aria-live="polite" class="hidden fixed top-4 left-1/2 -translate-x-1/2 bg-emerald-600 text-white px-6 py-3 rounded-lg shadow-lg z-50 transition-opacity font-medium"></div>
 
-    <main class="max-w-xl mx-auto space-y-6 mt-4">
-        <!-- Sleep Tracking Section -->
-        <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-            <h2 class="text-lg font-semibold text-slate-800 mb-4">Sleep Tracking</h2>
-            <div class="flex items-center gap-3">
-                <label class="text-sm font-medium text-slate-700 whitespace-nowrap">Hours slept</label>
-                <input type="number" id="sleepInput" min="0" max="24" step="0.1" placeholder="e.g. 7.5" aria-label="Hours slept" class="w-20 p-2 border border-slate-300 rounded-lg bg-slate-50 text-center focus:outline-none focus:ring-2 focus:ring-blue-500">
-                <button onclick="saveSleepLog()" class="flex-1 bg-blue-500 hover:bg-blue-600 text-white font-medium py-2 px-4 rounded-lg transition-colors">Save</button>
-            </div>
-        </section>
+    <main class="max-w-xl mx-auto mt-4">
 
-        <!-- Weight Tracking Section -->
-        <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-            <h2 class="text-lg font-semibold text-slate-800 mb-4">Daily Weigh-In</h2>
-            <div class="flex items-center gap-3">
-                <label class="text-sm font-medium text-slate-700 whitespace-nowrap">Weight (lbs)</label>
-                <input type="number" id="weightInput" min="0" step="0.1" placeholder="e.g. 175.5" aria-label="Weight in lbs" class="w-24 p-2 border border-slate-300 rounded-lg bg-slate-50 text-center focus:outline-none focus:ring-2 focus:ring-purple-500">
-                <button onclick="saveWeightLog()" class="flex-1 bg-purple-500 hover:bg-purple-600 text-white font-medium py-2 px-4 rounded-lg transition-colors">Save</button>
-            </div>
-        </section>
+        <!-- Tab Nav -->
+        <div class="flex gap-1 bg-slate-100 p-1 rounded-xl mb-6">
+            <button id="tab-btn-today" onclick="switchTab('today')" class="flex-1 py-2 text-sm font-semibold rounded-lg bg-white shadow-sm text-slate-800 transition-all">Today</button>
+            <button id="tab-btn-plan" onclick="switchTab('plan')" class="flex-1 py-2 text-sm font-semibold rounded-lg text-slate-500 transition-all">Plan</button>
+        </div>
 
-        <!-- Diet Plan Section -->
-        <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-            <h2 class="text-lg font-semibold text-slate-800 mb-4">Diet Plan</h2>
-            <div class="overflow-x-auto">
-                <table class="w-full text-xs text-slate-600">
-                    <thead>
-                        <tr class="text-left border-b border-slate-200">
-                            <th class="pb-2 font-semibold text-slate-700 pr-2">Meal</th>
-                            <th class="pb-2 font-semibold text-slate-700 pr-2">What to eat</th>
-                            <th class="pb-2 font-semibold text-slate-700 text-right whitespace-nowrap pr-2">Cal</th>
-                            <th class="pb-2 font-semibold text-slate-700 text-right whitespace-nowrap">Protein</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-50">
-                        <tr>
-                            <td class="py-2 font-medium text-slate-800 whitespace-nowrap pr-2">Breakfast</td>
-                            <td class="py-2 pr-2">3–4 eggs, smoked salmon, ½ avocado, 1 fruit</td>
-                            <td class="py-2 text-right whitespace-nowrap pr-2">~800</td>
-                            <td class="py-2 text-right whitespace-nowrap">~45g</td>
-                        </tr>
-                        <tr>
-                            <td class="py-2 font-medium text-slate-800 whitespace-nowrap pr-2">Lunch</td>
-                            <td class="py-2 pr-2">Big salad + 6–8 oz protein (fish, chicken…)</td>
-                            <td class="py-2 text-right whitespace-nowrap pr-2">~550</td>
-                            <td class="py-2 text-right whitespace-nowrap">~50g</td>
-                        </tr>
-                        <tr>
-                            <td class="py-2 font-medium text-slate-800 whitespace-nowrap pr-2">Dinner</td>
-                            <td class="py-2 pr-2">Rice, broccoli, grilled chicken thighs</td>
-                            <td class="py-2 text-right whitespace-nowrap pr-2">~700</td>
-                            <td class="py-2 text-right whitespace-nowrap">~45g</td>
-                        </tr>
-                        <tr>
-                            <td class="py-2 font-medium text-slate-800 whitespace-nowrap pr-2">After dinner</td>
-                            <td class="py-2 pr-2">Protein shake (low sugar)</td>
-                            <td class="py-2 text-right whitespace-nowrap pr-2">~150</td>
-                            <td class="py-2 text-right whitespace-nowrap">~25g</td>
-                        </tr>
-                        <tr class="border-t-2 border-slate-200">
-                            <td class="pt-2 font-bold text-slate-800" colspan="2">Daily total</td>
-                            <td class="pt-2 font-bold text-slate-800 text-right whitespace-nowrap pr-2">~2,200</td>
-                            <td class="pt-2 font-bold text-slate-800 text-right whitespace-nowrap">~165g</td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-            <p class="text-[10px] text-slate-400 mt-3">Drinks: water, unsweetened tea, Diet Coke only</p>
-        </section>
+        <!-- TODAY TAB -->
+        <div id="tab-today" class="space-y-6">
 
-        <!-- Diet Control Section -->
-        <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-            <h2 class="text-lg font-semibold text-slate-800 mb-4">Diet Control</h2>
-            <button onclick="openDietModal()" class="w-full bg-negative hover:bg-negativeHover text-white font-medium py-3 rounded-lg transition-colors">
-                Add Diet Break
-            </button>
-        </section>
+            <!-- Today Overview (filled by renderTodayOverview) -->
+            <section id="todayOverview" class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm"></section>
 
-        <!-- Workouts Section -->
-        <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-5">
-            <h2 class="text-lg font-semibold text-slate-800 border-b border-slate-100 pb-2">Workouts</h2>
-            <div id="workout-container" class="space-y-4"></div>
-            <button onclick="saveWorkoutSession()" class="w-full bg-primary hover:bg-primaryHover text-white font-medium py-3 rounded-lg transition-colors mt-4">
-                Save Daily Workout
-            </button>
-        </section>
-
-        <!-- Calendar Section -->
-        <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-            <div class="flex justify-between items-center mb-4">
-                <div class="flex items-center gap-2">
-                    <button onclick="changeMonth(-1)" aria-label="Previous month" class="p-1.5 hover:bg-slate-100 rounded text-slate-600 transition-colors">&larr;</button>
-                    <h2 class="text-lg font-semibold text-slate-800 w-32 text-center" id="calendarMonthLabel">Calendar</h2>
-                    <button onclick="changeMonth(1)" aria-label="Next month" class="p-1.5 hover:bg-slate-100 rounded text-slate-600 transition-colors">&rarr;</button>
+            <!-- Sleep Tracking -->
+            <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                <h2 class="text-lg font-semibold text-slate-800 mb-4">Sleep Tracking</h2>
+                <div class="flex items-center gap-3">
+                    <label class="text-sm font-medium text-slate-700 whitespace-nowrap">Hours slept</label>
+                    <input type="number" id="sleepInput" min="0" max="24" step="0.1" placeholder="e.g. 7.5" aria-label="Hours slept" class="w-20 p-2 border border-slate-300 rounded-lg bg-slate-50 text-center focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <button onclick="saveSleepLog()" class="flex-1 bg-blue-500 hover:bg-blue-600 text-white font-medium py-2 px-4 rounded-lg transition-colors">Save</button>
                 </div>
-                <button onclick="resetCalendar()" class="text-xs text-slate-500 hover:text-slate-800 underline">Today</button>
-            </div>
-            <div class="grid grid-cols-7 gap-1 text-center text-xs font-medium text-slate-500 mb-2">
-                <div>Su</div><div>Mo</div><div>Tu</div><div>We</div><div>Th</div><div>Fr</div><div>Sa</div>
-            </div>
-            <div id="calendarGrid" class="grid grid-cols-7 gap-1"></div>
-            <div class="flex gap-4 mt-4 text-xs text-slate-500 justify-center flex-wrap">
-                <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-full bg-slate-100 border border-slate-200"></span> No Workout</span>
-                <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-full bg-emerald-100 border border-emerald-300"></span> Workout</span>
-                <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-negative"></span> Diet Break</span>
-                <span class="flex items-center gap-1"><span class="text-[8px] text-blue-600 font-semibold">7.5</span> Sleep hrs</span>
-                <span class="flex items-center gap-1"><span class="text-[8px] text-purple-600 font-semibold">175</span> Weight lbs</span>
-            </div>
-        </section>
+            </section>
 
-        <!-- Monthly Summary (Lightened and Mobile Friendly) -->
-        <section class="bg-white p-5 rounded-xl border border-indigo-100 shadow-sm">
-            <div class="flex justify-between items-center mb-4">
-                <h2 class="text-lg font-bold text-indigo-900">Monthly Summary</h2>
-                <span class="text-[10px] bg-indigo-50 text-indigo-600 px-2 py-1 rounded-md uppercase tracking-wider font-bold border border-indigo-100" id="statsMonthLabel">Month Year</span>
-            </div>
-            <div id="monthlyStatsGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                <!-- Monthly totals dynamically populated -->
-            </div>
-        </section>
+            <!-- Weight Tracking -->
+            <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                <h2 class="text-lg font-semibold text-slate-800 mb-4">Daily Weigh-In</h2>
+                <div class="flex items-center gap-3">
+                    <label class="text-sm font-medium text-slate-700 whitespace-nowrap">Weight (lbs)</label>
+                    <input type="number" id="weightInput" min="0" step="0.1" placeholder="e.g. 175.5" aria-label="Weight in lbs" class="w-24 p-2 border border-slate-300 rounded-lg bg-slate-50 text-center focus:outline-none focus:ring-2 focus:ring-purple-500">
+                    <button onclick="saveWeightLog()" class="flex-1 bg-purple-500 hover:bg-purple-600 text-white font-medium py-2 px-4 rounded-lg transition-colors">Save</button>
+                </div>
+            </section>
 
-        <!-- History Section -->
-        <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-            <h2 class="text-lg font-semibold text-slate-800 border-b border-slate-100 pb-2 mb-4">History Log</h2>
-            <ul id="historyList" class="space-y-3 max-h-64 overflow-y-auto text-sm text-slate-600"></ul>
-        </section>
+            <!-- Diet Control -->
+            <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                <h2 class="text-lg font-semibold text-slate-800 mb-4">Diet Control</h2>
+                <button onclick="openDietModal()" class="w-full bg-negative hover:bg-negativeHover text-white font-medium py-3 rounded-lg transition-colors">
+                    Add Diet Break
+                </button>
+            </section>
+
+            <!-- Workouts -->
+            <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-5">
+                <h2 class="text-lg font-semibold text-slate-800 border-b border-slate-100 pb-2">Workouts</h2>
+                <div id="workout-container" class="space-y-4"></div>
+                <button onclick="saveWorkoutSession()" class="w-full bg-primary hover:bg-primaryHover text-white font-medium py-3 rounded-lg transition-colors mt-4">
+                    Save Daily Workout
+                </button>
+            </section>
+
+            <!-- Calendar -->
+            <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                <div class="flex justify-between items-center mb-4">
+                    <div class="flex items-center gap-2">
+                        <button onclick="changeMonth(-1)" aria-label="Previous month" class="p-1.5 hover:bg-slate-100 rounded text-slate-600 transition-colors">&larr;</button>
+                        <h2 class="text-lg font-semibold text-slate-800 w-32 text-center" id="calendarMonthLabel">Calendar</h2>
+                        <button onclick="changeMonth(1)" aria-label="Next month" class="p-1.5 hover:bg-slate-100 rounded text-slate-600 transition-colors">&rarr;</button>
+                    </div>
+                    <button onclick="resetCalendar()" class="text-xs text-slate-500 hover:text-slate-800 underline">Today</button>
+                </div>
+                <div class="grid grid-cols-7 gap-1 text-center text-xs font-medium text-slate-500 mb-2">
+                    <div>Su</div><div>Mo</div><div>Tu</div><div>We</div><div>Th</div><div>Fr</div><div>Sa</div>
+                </div>
+                <div id="calendarGrid" class="grid grid-cols-7 gap-1"></div>
+                <div class="flex gap-4 mt-4 text-xs text-slate-500 justify-center flex-wrap">
+                    <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-full bg-slate-100 border border-slate-200"></span> No Workout</span>
+                    <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-full bg-emerald-100 border border-emerald-300"></span> Workout</span>
+                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-negative"></span> Diet Break</span>
+                    <span class="flex items-center gap-1"><span class="text-[8px] text-blue-600 font-semibold">7.5</span> Sleep hrs</span>
+                    <span class="flex items-center gap-1"><span class="text-[8px] text-purple-600 font-semibold">175</span> Weight lbs</span>
+                </div>
+            </section>
+
+            <!-- Monthly Summary -->
+            <section class="bg-white p-5 rounded-xl border border-indigo-100 shadow-sm">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-lg font-bold text-indigo-900">Monthly Summary</h2>
+                    <span class="text-[10px] bg-indigo-50 text-indigo-600 px-2 py-1 rounded-md uppercase tracking-wider font-bold border border-indigo-100" id="statsMonthLabel">Month Year</span>
+                </div>
+                <div id="monthlyStatsGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
+            </section>
+
+            <!-- History -->
+            <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                <h2 class="text-lg font-semibold text-slate-800 border-b border-slate-100 pb-2 mb-4">History Log</h2>
+                <ul id="historyList" class="space-y-3 max-h-64 overflow-y-auto text-sm text-slate-600"></ul>
+            </section>
+
+        </div><!-- /tab-today -->
+
+        <!-- PLAN TAB -->
+        <div id="tab-plan" class="space-y-6 hidden">
+
+            <!-- Diet Plan -->
+            <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                <h2 class="text-lg font-semibold text-slate-800 mb-4">Diet Plan</h2>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-xs text-slate-600">
+                        <thead>
+                            <tr class="text-left border-b border-slate-200">
+                                <th class="pb-2 font-semibold text-slate-700 pr-2">Meal</th>
+                                <th class="pb-2 font-semibold text-slate-700 pr-2">What to eat</th>
+                                <th class="pb-2 font-semibold text-slate-700 text-right whitespace-nowrap pr-2">Cal</th>
+                                <th class="pb-2 font-semibold text-slate-700 text-right whitespace-nowrap">Protein</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-50">
+                            <tr>
+                                <td class="py-2 font-medium text-slate-800 whitespace-nowrap pr-2">Breakfast</td>
+                                <td class="py-2 pr-2">3–4 eggs, smoked salmon, ½ avocado, 1 fruit</td>
+                                <td class="py-2 text-right whitespace-nowrap pr-2">~800</td>
+                                <td class="py-2 text-right whitespace-nowrap">~45g</td>
+                            </tr>
+                            <tr>
+                                <td class="py-2 font-medium text-slate-800 whitespace-nowrap pr-2">Lunch</td>
+                                <td class="py-2 pr-2">Big salad + 6–8 oz protein (fish, chicken…)</td>
+                                <td class="py-2 text-right whitespace-nowrap pr-2">~550</td>
+                                <td class="py-2 text-right whitespace-nowrap">~50g</td>
+                            </tr>
+                            <tr>
+                                <td class="py-2 font-medium text-slate-800 whitespace-nowrap pr-2">Dinner</td>
+                                <td class="py-2 pr-2">Rice, broccoli, grilled chicken thighs</td>
+                                <td class="py-2 text-right whitespace-nowrap pr-2">~700</td>
+                                <td class="py-2 text-right whitespace-nowrap">~45g</td>
+                            </tr>
+                            <tr>
+                                <td class="py-2 font-medium text-slate-800 whitespace-nowrap pr-2">After dinner</td>
+                                <td class="py-2 pr-2">Protein shake (low sugar)</td>
+                                <td class="py-2 text-right whitespace-nowrap pr-2">~150</td>
+                                <td class="py-2 text-right whitespace-nowrap">~25g</td>
+                            </tr>
+                            <tr class="border-t-2 border-slate-200">
+                                <td class="pt-2 font-bold text-slate-800" colspan="2">Daily total</td>
+                                <td class="pt-2 font-bold text-slate-800 text-right whitespace-nowrap pr-2">~2,200</td>
+                                <td class="pt-2 font-bold text-slate-800 text-right whitespace-nowrap">~165g</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p class="text-[10px] text-slate-400 mt-3">Drinks: water, unsweetened tea, Diet Coke only</p>
+            </section>
+
+            <!-- Workout Schedule -->
+            <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                <h2 class="text-lg font-semibold text-slate-800 mb-4">Workout Schedule</h2>
+                <div class="space-y-3">
+                    <div class="bg-indigo-50 border border-indigo-100 rounded-lg p-3">
+                        <p class="text-xs font-bold text-indigo-700 uppercase tracking-wider mb-2">Mon · Wed · Fri — Lift + Walk</p>
+                        <ul class="text-xs text-slate-700 space-y-1">
+                            <li>• 3×12 Squats (50 lb — add 5–10 lb when reps feel easy)</li>
+                            <li>• 3×10 Pushups (add reps each week)</li>
+                            <li>• 3×1 min Planks (add 5–10 sec each week)</li>
+                            <li>• 3×12 Dumbbell Row</li>
+                            <li>• 3×12 Romanian Deadlift</li>
+                            <li>• 3×12 Overhead Press</li>
+                            <li>• 2-mile walk after lifting</li>
+                        </ul>
+                    </div>
+                    <div class="bg-emerald-50 border border-emerald-100 rounded-lg p-3">
+                        <p class="text-xs font-bold text-emerald-700 uppercase tracking-wider mb-2">Tue · Thu · Sat — Cardio</p>
+                        <ul class="text-xs text-slate-700 space-y-1">
+                            <li>• 2-mile jog (swap for walk if shins/knees are sore)</li>
+                        </ul>
+                    </div>
+                    <div class="bg-slate-50 border border-slate-100 rounded-lg p-3">
+                        <p class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Sunday — Rest</p>
+                        <p class="text-xs text-slate-600">• Easy walk or full rest</p>
+                    </div>
+                    <p class="text-[10px] text-slate-400">Workout window: 5–8 PM daily</p>
+                </div>
+            </section>
+
+        </div><!-- /tab-plan -->
+
     </main>
 
+    <!-- Diet Modal -->
     <div id="dietModal" class="hidden fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-40">
         <div class="bg-white p-6 rounded-xl w-full max-w-sm shadow-xl">
             <h3 class="text-lg font-bold mb-2">Log Diet Break</h3>
@@ -193,6 +243,15 @@
             { id: 'overheadPress', name: 'Overhead Press', type: 'double' }
         ];
 
+        const MEALS = [
+            { name: 'Breakfast',        what: '3–4 eggs, smoked salmon, ½ avocado, 1 fruit',       cal: '~800', protein: '~45g', start: 6,  end: 11 },
+            { name: 'Lunch',            what: 'Big salad + 6–8 oz protein (fish, chicken…)',        cal: '~550', protein: '~50g', start: 11, end: 17 },
+            { name: 'Dinner',           what: 'Rice, broccoli, grilled chicken thighs',             cal: '~700', protein: '~45g', start: 17, end: 21 },
+            { name: 'After-dinner shake', what: 'Protein shake (low sugar)',                        cal: '~150', protein: '~25g', start: 21, end: 24 }
+        ];
+
+        const LIFT_DAYS = new Set([1, 3, 5]); // Mon Wed Fri
+
         let currentCalendarDate = new Date();
         let currentLogs = [];
 
@@ -216,6 +275,88 @@
             return div.innerHTML;
         };
 
+        // ── Tab switching ──────────────────────────────────────────
+        window.switchTab = (tab) => {
+            document.getElementById('tab-today').classList.toggle('hidden', tab !== 'today');
+            document.getElementById('tab-plan').classList.toggle('hidden', tab !== 'plan');
+            const base = 'flex-1 py-2 text-sm font-semibold rounded-lg transition-all';
+            document.getElementById('tab-btn-today').className = `${base} ${tab === 'today' ? 'bg-white shadow-sm text-slate-800' : 'text-slate-500'}`;
+            document.getElementById('tab-btn-plan').className  = `${base} ${tab === 'plan'  ? 'bg-white shadow-sm text-slate-800' : 'text-slate-500'}`;
+        };
+
+        // ── Today Overview ─────────────────────────────────────────
+        function renderTodayOverview() {
+            const now   = new Date();
+            const hour  = now.getHours() + now.getMinutes() / 60;
+            const days  = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+            const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+            const dateStr = `${days[now.getDay()]}, ${months[now.getMonth()]} ${now.getDate()}`;
+
+            // Meal context
+            let currentMeal = null, nextMeal = null;
+            if (hour < MEALS[0].start) {
+                nextMeal = MEALS[0];
+            } else {
+                for (let i = 0; i < MEALS.length; i++) {
+                    if (hour >= MEALS[i].start && hour < MEALS[i].end) {
+                        currentMeal = MEALS[i]; nextMeal = MEALS[i + 1] || null; break;
+                    }
+                    if (hour < MEALS[i].start) { nextMeal = MEALS[i]; break; }
+                }
+            }
+
+            const mealSection = currentMeal
+                ? `<div>
+                       <p class="text-[10px] uppercase font-bold text-emerald-600 tracking-wider mb-1">Now</p>
+                       <p class="font-semibold text-slate-800 text-sm">${currentMeal.name}</p>
+                       <p class="text-xs text-slate-500 mt-0.5">${currentMeal.what}</p>
+                       <p class="text-[10px] text-slate-400 mt-1">${currentMeal.cal} cal · ${currentMeal.protein} protein</p>
+                   </div>
+                   ${nextMeal ? `<div class="mt-3 pt-3 border-t border-slate-100">
+                       <p class="text-[10px] uppercase font-bold text-slate-400 tracking-wider mb-1">Next</p>
+                       <p class="font-medium text-slate-700 text-sm">${nextMeal.name}</p>
+                       <p class="text-[10px] text-slate-400">${nextMeal.cal} cal · ${nextMeal.protein} protein</p>
+                   </div>` : ''}`
+                : nextMeal
+                ? `<div>
+                       <p class="text-[10px] uppercase font-bold text-slate-400 tracking-wider mb-1">Up next</p>
+                       <p class="font-semibold text-slate-800 text-sm">${nextMeal.name}</p>
+                       <p class="text-xs text-slate-500 mt-0.5">${nextMeal.what}</p>
+                       <p class="text-[10px] text-slate-400 mt-1">${nextMeal.cal} cal · ${nextMeal.protein} protein</p>
+                   </div>`
+                : `<p class="text-sm text-slate-500">All meals done for today. Great work!</p>`;
+
+            // Workout context
+            const isLift    = LIFT_DAYS.has(now.getDay());
+            const isSun     = now.getDay() === 0;
+            const isWOTime  = hour >= 17 && hour < 20;
+
+            const workoutSection = isLift
+                ? `<p class="text-[10px] uppercase font-bold ${isWOTime ? 'text-primary' : 'text-slate-400'} tracking-wider mb-2">${isWOTime ? '🏋️ Workout Time!' : 'Lift Day · 5–8 PM'}</p>
+                   <ul class="text-xs text-slate-600 space-y-0.5">
+                       <li>· 3×12 Squats @ 50 lb</li>
+                       <li>· 3×10 Pushups</li>
+                       <li>· 3×1 min Planks</li>
+                       <li>· 3×12 Dumbbell Row</li>
+                       <li>· 3×12 Romanian Deadlift</li>
+                       <li>· 3×12 Overhead Press</li>
+                       <li>· 2-mile walk after</li>
+                   </ul>`
+                : isSun
+                ? `<p class="text-[10px] uppercase font-bold text-slate-400 tracking-wider mb-2">Rest Day</p>
+                   <p class="text-xs text-slate-600">· Easy walk or full rest</p>`
+                : `<p class="text-[10px] uppercase font-bold ${isWOTime ? 'text-primary' : 'text-slate-400'} tracking-wider mb-2">${isWOTime ? '🏃 Workout Time!' : 'Cardio Day · 5–8 PM'}</p>
+                   <p class="text-xs text-slate-600">· 2-mile jog</p>`;
+
+            document.getElementById('todayOverview').innerHTML = `
+                <h2 class="text-lg font-bold text-slate-800 mb-4">${dateStr}</h2>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="bg-slate-50 p-3 rounded-lg border border-slate-100">${mealSection}</div>
+                    <div class="bg-slate-50 p-3 rounded-lg border border-slate-100">${workoutSection}</div>
+                </div>`;
+        }
+
+        // ── Workout form ───────────────────────────────────────────
         function initUI() {
             const container = document.getElementById('workout-container');
             container.innerHTML = workouts.map(w => {
@@ -231,18 +372,22 @@
                         <div class="flex items-center gap-2">${inputsHtml}</div>
                     </div>`;
             }).join('');
+
             renderCalendar([]);
+            renderTodayOverview();
+            setInterval(renderTodayOverview, 60000);
         }
 
+        // ── Monthly Summary ────────────────────────────────────────
         function updateMonthlySummary(logs) {
-            const year = currentCalendarDate.getFullYear();
+            const year  = currentCalendarDate.getFullYear();
             const month = currentCalendarDate.getMonth();
-            const grid = document.getElementById('monthlyStatsGrid');
+            const grid  = document.getElementById('monthlyStatsGrid');
             const label = document.getElementById('statsMonthLabel');
 
             label.innerText = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric' }).format(currentCalendarDate);
 
-            let monthlyTotals = {
+            let t = {
                 diet: 0,
                 wk: { pushups: 0, planks: 0, running: 0, squats: 0, dumbbellRow: 0, romanianDeadlift: 0, overheadPress: 0 },
                 sleepTotal: 0, sleepCount: 0,
@@ -251,43 +396,33 @@
 
             logs.forEach(log => {
                 const date = getLogDate(log.timestamp);
-                if (date.getFullYear() === year && date.getMonth() === month) {
-                    if (log.type === 'diet') monthlyTotals.diet++;
-                    else if (log.type === 'workout_session') {
-                        (log.exercises || []).forEach(ex => {
-                            if (monthlyTotals.wk[ex.id] !== undefined) {
-                                monthlyTotals.wk[ex.id] += (ex.weight ? ex.reps : ex.value);
-                            }
-                        });
-                    } else if (log.type === 'sleep') {
-                        monthlyTotals.sleepTotal += log.hours;
-                        monthlyTotals.sleepCount++;
-                    } else if (log.type === 'weight') {
-                        monthlyTotals.weightTotal += log.weight;
-                        monthlyTotals.weightCount++;
-                    }
-                }
+                if (date.getFullYear() !== year || date.getMonth() !== month) return;
+                if (log.type === 'diet') t.diet++;
+                else if (log.type === 'workout_session') {
+                    (log.exercises || []).forEach(ex => {
+                        if (t.wk[ex.id] !== undefined) t.wk[ex.id] += (ex.weight ? ex.reps : ex.value);
+                    });
+                } else if (log.type === 'sleep')  { t.sleepTotal  += log.hours;  t.sleepCount++;  }
+                  else if (log.type === 'weight') { t.weightTotal += log.weight; t.weightCount++; }
             });
 
-            const renderStat = (label, val, unit) => `
+            const stat = (lbl, val, unit) => `
                 <div class="bg-slate-50 p-2 rounded-lg border border-slate-100 flex flex-col justify-center">
-                    <p class="text-[9px] uppercase font-bold text-slate-400 leading-tight">${label}</p>
+                    <p class="text-[9px] uppercase font-bold text-slate-400 leading-tight">${lbl}</p>
                     <p class="text-base sm:text-lg font-black text-slate-800">${val}<span class="text-[10px] ml-0.5 font-normal text-slate-500">${unit}</span></p>
-                </div>
-            `;
+                </div>`;
 
-            const avgSleep = monthlyTotals.sleepCount ? (monthlyTotals.sleepTotal / monthlyTotals.sleepCount).toFixed(1) : '—';
-            const avgWeight = monthlyTotals.weightCount ? (monthlyTotals.weightTotal / monthlyTotals.weightCount).toFixed(1) : '—';
+            const avgSleep  = t.sleepCount  ? (t.sleepTotal  / t.sleepCount).toFixed(1)  : '—';
+            const avgWeight = t.weightCount ? (t.weightTotal / t.weightCount).toFixed(1) : '—';
 
-            let html = renderStat('Diet Breaks', monthlyTotals.diet, '');
-            workouts.forEach(w => {
-                html += renderStat(w.name, monthlyTotals.wk[w.id].toFixed(w.id === 'running' ? 1 : 0), w.type === 'single' ? w.unit : 'reps');
-            });
-            html += renderStat('Avg Sleep', avgSleep, monthlyTotals.sleepCount ? 'hrs' : '');
-            html += renderStat('Avg Weight', avgWeight, monthlyTotals.weightCount ? 'lbs' : '');
+            let html = stat('Diet Breaks', t.diet, '');
+            workouts.forEach(w => html += stat(w.name, t.wk[w.id].toFixed(w.id === 'running' ? 1 : 0), w.type === 'single' ? w.unit : 'reps'));
+            html += stat('Avg Sleep',  avgSleep,  t.sleepCount  ? 'hrs' : '');
+            html += stat('Avg Weight', avgWeight, t.weightCount ? 'lbs' : '');
             grid.innerHTML = html;
         }
 
+        // ── Realtime listeners ─────────────────────────────────────
         let unsubscribers = [];
 
         function setupRealtimeLogs() {
@@ -296,7 +431,8 @@
 
             let dietLogs = [], workoutLogs = [], legacyLogs = [], sleepLogs = [], weightLogs = [];
             const refresh = () => {
-                currentLogs = [...dietLogs, ...workoutLogs, ...legacyLogs, ...sleepLogs, ...weightLogs].sort((a, b) => getMillis(b.timestamp) - getMillis(a.timestamp));
+                currentLogs = [...dietLogs, ...workoutLogs, ...legacyLogs, ...sleepLogs, ...weightLogs]
+                    .sort((a, b) => getMillis(b.timestamp) - getMillis(a.timestamp));
                 renderCalendar(currentLogs);
                 updateMonthlySummary(currentLogs);
 
@@ -308,47 +444,41 @@
                 list.innerHTML = currentLogs.slice(0, 50).map(log => {
                     const date = getLogDate(log.timestamp).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
                     let text;
-                    if (log.type === 'diet') {
-                        text = `<span class="text-negative font-medium">Diet Break:</span> ${escapeHtml(log.description)}`;
-                    } else if (log.type === 'sleep') {
-                        text = `<span class="text-blue-500 font-medium">Sleep:</span> ${log.hours} hrs`;
-                    } else if (log.type === 'weight') {
-                        text = `<span class="text-purple-500 font-medium">Weight:</span> ${log.weight} lbs`;
-                    } else {
-                        text = `<span class="text-primary font-medium">Workout:</span> ${(log.exercises || []).map(e => e.weight ? `${escapeHtml(e.name)} (${e.weight}lbs x ${e.reps})` : `${escapeHtml(e.name)} (${e.value}${e.unit})`).join(', ')}`;
-                    }
+                    if      (log.type === 'diet')            text = `<span class="text-negative font-medium">Diet Break:</span> ${escapeHtml(log.description)}`;
+                    else if (log.type === 'sleep')           text = `<span class="text-blue-500 font-medium">Sleep:</span> ${log.hours} hrs`;
+                    else if (log.type === 'weight')          text = `<span class="text-purple-500 font-medium">Weight:</span> ${log.weight} lbs`;
+                    else text = `<span class="text-primary font-medium">Workout:</span> ${(log.exercises || []).map(e => e.weight ? `${escapeHtml(e.name)} (${e.weight}lbs x ${e.reps})` : `${escapeHtml(e.name)} (${e.value}${e.unit})`).join(', ')}`;
                     return `<li class="p-3 bg-slate-50 rounded-lg border border-slate-100 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1"><div class="flex-1 text-xs sm:text-sm">${text}</div><div class="text-[10px] text-slate-400 whitespace-nowrap">${date}</div></li>`;
                 }).join('');
             };
 
-            unsubscribers.push(onSnapshot(collection(db, 'diet_breaks'), s => { dietLogs = s.docs.map(d => ({id: d.id, type: 'diet', ...d.data()})); refresh(); }));
-            unsubscribers.push(onSnapshot(collection(db, 'workouts'), s => { workoutLogs = s.docs.map(d => ({id: d.id, type: 'workout_session', ...d.data()})); refresh(); }));
-            unsubscribers.push(onSnapshot(collection(db, 'workout_logs'), s => { legacyLogs = s.docs.map(d => ({id: d.id, type: d.data().type ?? 'workout_session', ...d.data()})); refresh(); }));
-            unsubscribers.push(onSnapshot(collection(db, 'sleep_logs'), s => { sleepLogs = s.docs.map(d => ({id: d.id, type: 'sleep', ...d.data()})); refresh(); }));
-            unsubscribers.push(onSnapshot(collection(db, 'weight_logs'), s => { weightLogs = s.docs.map(d => ({id: d.id, type: 'weight', ...d.data()})); refresh(); }));
+            unsubscribers.push(onSnapshot(collection(db, 'diet_breaks'),  s => { dietLogs    = s.docs.map(d => ({id: d.id, type: 'diet',            ...d.data()})); refresh(); }));
+            unsubscribers.push(onSnapshot(collection(db, 'workouts'),     s => { workoutLogs  = s.docs.map(d => ({id: d.id, type: 'workout_session', ...d.data()})); refresh(); }));
+            unsubscribers.push(onSnapshot(collection(db, 'workout_logs'), s => { legacyLogs   = s.docs.map(d => ({id: d.id, type: d.data().type ?? 'workout_session', ...d.data()})); refresh(); }));
+            unsubscribers.push(onSnapshot(collection(db, 'sleep_logs'),   s => { sleepLogs    = s.docs.map(d => ({id: d.id, type: 'sleep',           ...d.data()})); refresh(); }));
+            unsubscribers.push(onSnapshot(collection(db, 'weight_logs'),  s => { weightLogs   = s.docs.map(d => ({id: d.id, type: 'weight',          ...d.data()})); refresh(); }));
         }
 
+        // ── Calendar ───────────────────────────────────────────────
         window.renderCalendar = (logs) => {
-            const grid = document.getElementById('calendarGrid');
-            const now = new Date();
-            const year = currentCalendarDate.getFullYear();
+            const grid  = document.getElementById('calendarGrid');
+            const now   = new Date();
+            const year  = currentCalendarDate.getFullYear();
             const month = currentCalendarDate.getMonth();
             document.getElementById('calendarMonthLabel').innerText = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric' }).format(currentCalendarDate);
 
-            const daysData = {};
             const daysInMonth = new Date(year, month + 1, 0).getDate();
-            for(let i=1; i<=daysInMonth; i++) daysData[i] = { workout: false, dietBreak: false, sleep: null, weight: null };
+            const daysData = {};
+            for (let i = 1; i <= daysInMonth; i++) daysData[i] = { workout: false, dietBreak: false, sleep: null, weight: null };
 
-            // logs are sorted descending; first match per day = most recent
             logs.forEach(log => {
-                const logDate = getLogDate(log.timestamp);
-                if (logDate.getFullYear() === year && logDate.getMonth() === month) {
-                    const day = logDate.getDate();
-                    if (log.type === 'workout_session') daysData[day].workout = true;
-                    if (log.type === 'diet') daysData[day].dietBreak = true;
-                    if (log.type === 'sleep' && daysData[day].sleep === null) daysData[day].sleep = log.hours;
-                    if (log.type === 'weight' && daysData[day].weight === null) daysData[day].weight = log.weight;
-                }
+                const d = getLogDate(log.timestamp);
+                if (d.getFullYear() !== year || d.getMonth() !== month) return;
+                const day = d.getDate();
+                if (log.type === 'workout_session') daysData[day].workout = true;
+                if (log.type === 'diet')            daysData[day].dietBreak = true;
+                if (log.type === 'sleep'  && daysData[day].sleep   === null) daysData[day].sleep   = log.hours;
+                if (log.type === 'weight' && daysData[day].weight  === null) daysData[day].weight  = log.weight;
             });
 
             const cells = [];
@@ -357,8 +487,8 @@
                 const d = daysData[i];
                 const isToday = (i === now.getDate() && month === now.getMonth() && year === now.getFullYear()) ? 'ring-2 ring-primary ring-offset-1' : '';
                 const indicators = [
-                    d.dietBreak ? '<span class="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-negative"></span>' : '',
-                    d.sleep !== null ? `<span class="absolute bottom-0.5 left-0.5 text-[7px] leading-none text-blue-600 font-semibold">${d.sleep}</span>` : '',
+                    d.dietBreak      ? '<span class="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-negative"></span>' : '',
+                    d.sleep  !== null ? `<span class="absolute bottom-0.5 left-0.5 text-[7px] leading-none text-blue-600 font-semibold">${d.sleep}</span>`   : '',
                     d.weight !== null ? `<span class="absolute bottom-0.5 right-0.5 text-[7px] leading-none text-purple-600 font-semibold">${d.weight}</span>` : ''
                 ].join('');
                 cells.push(`<div class="relative flex items-center justify-center h-10 rounded-lg border ${d.workout ? 'bg-emerald-100 border-emerald-300 text-emerald-800' : 'bg-slate-100 border-slate-200 text-slate-400'} ${isToday} text-sm font-medium">${i}${indicators}</div>`);
@@ -366,6 +496,7 @@
             grid.innerHTML = cells.join('');
         };
 
+        // ── Save actions ───────────────────────────────────────────
         let isSavingDiet = false;
         window.saveDietBreak = async () => {
             const desc = document.getElementById('dietDesc').value.trim();
@@ -373,8 +504,7 @@
             isSavingDiet = true;
             try {
                 await addDoc(collection(db, 'diet_breaks'), { description: desc, userId: currentUser.uid, timestamp: serverTimestamp() });
-                closeDietModal();
-                showToast("Diet break recorded");
+                closeDietModal(); showToast("Diet break recorded");
             } catch(e) { showToast("DB Error: " + e.message); }
             finally { isSavingDiet = false; }
         };
@@ -389,7 +519,7 @@
                     if (v > 0 && isFinite(v)) ex.push({ id: w.id, name: w.name, value: v, unit: w.unit });
                 } else {
                     const wt = parseFloat(document.getElementById(`weight-${w.id}`).value);
-                    const r = parseInt(document.getElementById(`reps-${w.id}`).value);
+                    const r  = parseInt(document.getElementById(`reps-${w.id}`).value);
                     if (wt > 0 && isFinite(wt) && r > 0 && isFinite(r)) ex.push({ id: w.id, name: w.name, weight: wt, reps: r });
                 }
             });
@@ -402,7 +532,7 @@
                     else { document.getElementById(`weight-${w.id}`).value = ''; document.getElementById(`reps-${w.id}`).value = ''; }
                 });
                 showToast("Workout saved!");
-            } catch (e) { showToast("DB Error: " + e.message); }
+            } catch(e) { showToast("DB Error: " + e.message); }
             finally { isSavingWorkout = false; }
         };
 
@@ -432,14 +562,11 @@
             finally { isSavingWeight = false; }
         };
 
-        window.changeMonth = (d) => {
-            currentCalendarDate = new Date(currentCalendarDate.getFullYear(), currentCalendarDate.getMonth() + d, 1);
-            renderCalendar(currentLogs);
-            updateMonthlySummary(currentLogs);
-        };
+        // ── Misc ───────────────────────────────────────────────────
+        window.changeMonth  = (d) => { currentCalendarDate = new Date(currentCalendarDate.getFullYear(), currentCalendarDate.getMonth() + d, 1); renderCalendar(currentLogs); updateMonthlySummary(currentLogs); };
         window.resetCalendar = () => { currentCalendarDate = new Date(); renderCalendar(currentLogs); updateMonthlySummary(currentLogs); };
-        window.showToast = (m) => { const t = document.getElementById('toast'); t.textContent = m; t.classList.remove('hidden'); setTimeout(() => t.classList.add('hidden'), 3000); };
-        window.openDietModal = () => { document.getElementById('dietModal').classList.remove('hidden'); document.getElementById('dietDesc').focus(); };
+        window.showToast     = (m) => { const t = document.getElementById('toast'); t.textContent = m; t.classList.remove('hidden'); setTimeout(() => t.classList.add('hidden'), 3000); };
+        window.openDietModal  = () => { document.getElementById('dietModal').classList.remove('hidden'); document.getElementById('dietDesc').focus(); };
         window.closeDietModal = () => { document.getElementById('dietModal').classList.add('hidden'); document.getElementById('dietDesc').value = ''; };
 
         document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDietModal(); });
