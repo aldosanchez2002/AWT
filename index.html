@@ -73,6 +73,23 @@
                 </button>
             </section>
 
+            <!-- Plan Check-In -->
+            <section id="plan-checkin-section" class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm transition-opacity duration-300">
+                <div class="flex justify-between items-baseline mb-3">
+                    <h2 class="text-lg font-semibold text-slate-800">Plan Check-In</h2>
+                    <span id="checkin-logged-badge" class="hidden text-xs font-medium"></span>
+                </div>
+                <p class="text-sm text-slate-500 mb-3">Did you follow the plan today?</p>
+                <div class="flex gap-3 mb-3">
+                    <button id="btn-followed" onclick="selectPlanStatus(true)" class="flex-1 py-2 px-3 rounded-lg border-2 border-slate-200 text-sm font-medium transition-colors text-slate-600 hover:border-emerald-400 hover:text-emerald-600">✓ Followed</button>
+                    <button id="btn-broke" onclick="selectPlanStatus(false)" class="flex-1 py-2 px-3 rounded-lg border-2 border-slate-200 text-sm font-medium transition-colors text-slate-600 hover:border-red-400 hover:text-red-600">✗ Broke It</button>
+                </div>
+                <div id="break-reason-container" class="hidden mb-3">
+                    <textarea id="breakReasonInput" placeholder="What happened? (optional)" rows="2" class="w-full p-2 border border-slate-300 rounded-lg bg-slate-50 text-sm focus:outline-none focus:ring-2 focus:ring-red-400 resize-none"></textarea>
+                </div>
+                <button id="checkin-save-btn" onclick="savePlanCheckin()" class="hidden w-full bg-primary hover:bg-primaryHover text-white font-medium py-2 px-4 rounded-lg transition-colors text-sm">Save</button>
+            </section>
+
             <!-- Workouts -->
             <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-5">
                 <h2 class="text-lg font-semibold text-slate-800 border-b border-slate-100 pb-2">Workouts</h2>
@@ -102,6 +119,7 @@
                     <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-negative"></span> Diet Break</span>
                     <span class="flex items-center gap-1"><span class="text-[8px] text-blue-600 font-semibold">7.5</span> Sleep hrs</span>
                     <span class="flex items-center gap-1"><span class="text-[8px] text-purple-600 font-semibold">175</span> Weight lbs</span>
+                    <span class="flex items-center gap-1"><span class="text-[8px] text-emerald-600 font-bold">✓</span><span class="text-[8px] text-orange-500 font-bold">✗</span> Plan</span>
                 </div>
             </section>
 
@@ -386,7 +404,8 @@
             renderCalendar([]);
             renderTodayOverview();
             updateTrackingPosition([]);
-            setInterval(() => { renderTodayOverview(); updateTrackingPosition(currentLogs); }, 60000);
+            updateCheckinState([]);
+            setInterval(() => { renderTodayOverview(); updateTrackingPosition(currentLogs); updateCheckinState(currentLogs); }, 60000);
         }
 
         // ── Tracking position (morning → top, logged → bottom/greyed) ──
@@ -433,6 +452,60 @@
             }
         }
 
+        // ── Plan check-in ─────────────────────────────────────────
+        function updateCheckinState(logs) {
+            const todayStart = new Date();
+            todayStart.setHours(0, 0, 0, 0);
+            const checkinToday = logs.find(l => l.type === 'plan' && getLogDate(l.timestamp) >= todayStart);
+            const section = document.getElementById('plan-checkin-section');
+            const badge   = document.getElementById('checkin-logged-badge');
+
+            if (checkinToday) {
+                section.classList.add('opacity-50');
+                badge.textContent = checkinToday.followed ? '✓ Followed' : '✗ Broke it';
+                badge.className = `text-xs font-medium ${checkinToday.followed ? 'text-emerald-600' : 'text-orange-500'}`;
+                document.getElementById('btn-followed').className = `flex-1 py-2 px-3 rounded-lg border-2 text-sm font-medium transition-colors ${checkinToday.followed ? 'border-emerald-500 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-500'}`;
+                document.getElementById('btn-broke').className    = `flex-1 py-2 px-3 rounded-lg border-2 text-sm font-medium transition-colors ${!checkinToday.followed ? 'border-orange-500 bg-orange-50 text-orange-700' : 'border-slate-200 text-slate-500'}`;
+                if (checkinToday.reason) {
+                    document.getElementById('break-reason-container').classList.remove('hidden');
+                    document.getElementById('breakReasonInput').value = checkinToday.reason;
+                } else {
+                    document.getElementById('break-reason-container').classList.add('hidden');
+                }
+                document.getElementById('checkin-save-btn').classList.add('hidden');
+            } else {
+                section.classList.remove('opacity-50');
+                badge.className = 'hidden text-xs font-medium';
+                document.getElementById('btn-followed').className = 'flex-1 py-2 px-3 rounded-lg border-2 border-slate-200 text-sm font-medium transition-colors text-slate-600 hover:border-emerald-400 hover:text-emerald-600';
+                document.getElementById('btn-broke').className    = 'flex-1 py-2 px-3 rounded-lg border-2 border-slate-200 text-sm font-medium transition-colors text-slate-600 hover:border-red-400 hover:text-red-600';
+            }
+        }
+
+        let selectedPlanStatus = null;
+        window.selectPlanStatus = (followed) => {
+            selectedPlanStatus = followed;
+            document.getElementById('btn-followed').className = `flex-1 py-2 px-3 rounded-lg border-2 text-sm font-medium transition-colors ${followed ? 'border-emerald-500 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-600 hover:border-emerald-400 hover:text-emerald-600'}`;
+            document.getElementById('btn-broke').className    = `flex-1 py-2 px-3 rounded-lg border-2 text-sm font-medium transition-colors ${!followed ? 'border-orange-500 bg-orange-50 text-orange-700' : 'border-slate-200 text-slate-600 hover:border-red-400 hover:text-red-600'}`;
+            document.getElementById('break-reason-container').classList.toggle('hidden', followed);
+            document.getElementById('checkin-save-btn').classList.remove('hidden');
+        };
+
+        let isSavingCheckin = false;
+        window.savePlanCheckin = async () => {
+            if (isSavingCheckin || selectedPlanStatus === null || !currentUser) return;
+            isSavingCheckin = true;
+            const followed = selectedPlanStatus;
+            const reason   = followed ? '' : document.getElementById('breakReasonInput').value.trim();
+            try {
+                await addDoc(collection(db, 'plan_logs'), { followed, reason, userId: currentUser.uid, timestamp: serverTimestamp() });
+                selectedPlanStatus = null;
+                document.getElementById('checkin-save-btn').classList.add('hidden');
+                if (!followed) document.getElementById('breakReasonInput').value = '';
+                showToast(followed ? 'Great job sticking to the plan!' : 'Plan break noted.');
+            } catch(e) { showToast('DB Error: ' + e.message); }
+            finally { isSavingCheckin = false; }
+        };
+
         // ── Monthly Summary ────────────────────────────────────────
         function updateMonthlySummary(logs) {
             const year  = currentCalendarDate.getFullYear();
@@ -446,7 +519,8 @@
                 diet: 0,
                 wk: { pushups: 0, planks: 0, running: 0, squats: 0, dumbbellRow: 0, romanianDeadlift: 0, overheadPress: 0 },
                 sleepTotal: 0, sleepCount: 0,
-                weightTotal: 0, weightCount: 0
+                weightTotal: 0, weightCount: 0,
+                planFollowed: 0, planTotal: 0
             };
 
             logs.forEach(log => {
@@ -459,6 +533,7 @@
                     });
                 } else if (log.type === 'sleep')  { t.sleepTotal  += log.hours;  t.sleepCount++;  }
                   else if (log.type === 'weight') { t.weightTotal += log.weight; t.weightCount++; }
+                  else if (log.type === 'plan')   { t.planTotal++;  if (log.followed) t.planFollowed++; }
             });
 
             const stat = (lbl, val, unit) => `
@@ -470,10 +545,12 @@
             const avgSleep  = t.sleepCount  ? (t.sleepTotal  / t.sleepCount).toFixed(1)  : '—';
             const avgWeight = t.weightCount ? (t.weightTotal / t.weightCount).toFixed(1) : '—';
 
+            const planLabel = t.planTotal ? `${t.planFollowed}/${t.planTotal}` : '—';
             let html = stat('Diet Breaks', t.diet, '');
             workouts.forEach(w => html += stat(w.name, t.wk[w.id].toFixed(w.id === 'running' ? 1 : 0), w.type === 'single' ? w.unit : 'reps'));
             html += stat('Avg Sleep',  avgSleep,  t.sleepCount  ? 'hrs' : '');
             html += stat('Avg Weight', avgWeight, t.weightCount ? 'lbs' : '');
+            html += stat('Plan Kept',  planLabel, t.planTotal   ? ' days' : '');
             grid.innerHTML = html;
         }
 
@@ -484,13 +561,14 @@
             unsubscribers.forEach(fn => fn());
             unsubscribers = [];
 
-            let dietLogs = [], workoutLogs = [], legacyLogs = [], sleepLogs = [], weightLogs = [];
+            let dietLogs = [], workoutLogs = [], legacyLogs = [], sleepLogs = [], weightLogs = [], planLogs = [];
             const refresh = () => {
-                currentLogs = [...dietLogs, ...workoutLogs, ...legacyLogs, ...sleepLogs, ...weightLogs]
+                currentLogs = [...dietLogs, ...workoutLogs, ...legacyLogs, ...sleepLogs, ...weightLogs, ...planLogs]
                     .sort((a, b) => getMillis(b.timestamp) - getMillis(a.timestamp));
                 renderCalendar(currentLogs);
                 updateMonthlySummary(currentLogs);
                 updateTrackingPosition(currentLogs);
+                updateCheckinState(currentLogs);
 
                 const list = document.getElementById('historyList');
                 if (!currentLogs.length) {
@@ -500,9 +578,10 @@
                 list.innerHTML = currentLogs.slice(0, 50).map(log => {
                     const date = getLogDate(log.timestamp).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
                     let text;
-                    if      (log.type === 'diet')            text = `<span class="text-negative font-medium">Diet Break:</span> ${escapeHtml(log.description)}`;
-                    else if (log.type === 'sleep')           text = `<span class="text-blue-500 font-medium">Sleep:</span> ${log.hours} hrs`;
-                    else if (log.type === 'weight')          text = `<span class="text-purple-500 font-medium">Weight:</span> ${log.weight} lbs`;
+                    if      (log.type === 'diet')    text = `<span class="text-negative font-medium">Diet Break:</span> ${escapeHtml(log.description)}`;
+                    else if (log.type === 'sleep')   text = `<span class="text-blue-500 font-medium">Sleep:</span> ${log.hours} hrs`;
+                    else if (log.type === 'weight')  text = `<span class="text-purple-500 font-medium">Weight:</span> ${log.weight} lbs`;
+                    else if (log.type === 'plan')    text = `<span class="${log.followed ? 'text-emerald-600' : 'text-orange-500'} font-medium">${log.followed ? '✓ Followed Plan' : '✗ Broke Plan'}</span>${log.reason ? ': ' + escapeHtml(log.reason) : ''}`;
                     else text = `<span class="text-primary font-medium">Workout:</span> ${(log.exercises || []).map(e => e.weight ? `${escapeHtml(e.name)} (${e.weight}lbs x ${e.reps})` : `${escapeHtml(e.name)} (${e.value}${e.unit})`).join(', ')}`;
                     return `<li class="p-3 bg-slate-50 rounded-lg border border-slate-100 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1"><div class="flex-1 text-xs sm:text-sm">${text}</div><div class="text-[10px] text-slate-400 whitespace-nowrap">${date}</div></li>`;
                 }).join('');
@@ -511,8 +590,9 @@
             unsubscribers.push(onSnapshot(collection(db, 'diet_breaks'),  s => { dietLogs    = s.docs.map(d => ({id: d.id, type: 'diet',            ...d.data()})); refresh(); }));
             unsubscribers.push(onSnapshot(collection(db, 'workouts'),     s => { workoutLogs  = s.docs.map(d => ({id: d.id, type: 'workout_session', ...d.data()})); refresh(); }));
             unsubscribers.push(onSnapshot(collection(db, 'workout_logs'), s => { legacyLogs   = s.docs.map(d => ({id: d.id, type: d.data().type ?? 'workout_session', ...d.data()})); refresh(); }));
-            unsubscribers.push(onSnapshot(collection(db, 'sleep_logs'),   s => { sleepLogs    = s.docs.map(d => ({id: d.id, type: 'sleep',           ...d.data()})); refresh(); }));
-            unsubscribers.push(onSnapshot(collection(db, 'weight_logs'),  s => { weightLogs   = s.docs.map(d => ({id: d.id, type: 'weight',          ...d.data()})); refresh(); }));
+            unsubscribers.push(onSnapshot(collection(db, 'sleep_logs'),   s => { sleepLogs  = s.docs.map(d => ({id: d.id, type: 'sleep',  ...d.data()})); refresh(); }));
+            unsubscribers.push(onSnapshot(collection(db, 'weight_logs'),  s => { weightLogs = s.docs.map(d => ({id: d.id, type: 'weight', ...d.data()})); refresh(); }));
+            unsubscribers.push(onSnapshot(collection(db, 'plan_logs'),    s => { planLogs   = s.docs.map(d => ({id: d.id, type: 'plan',   ...d.data()})); refresh(); }));
         }
 
         // ── Calendar ───────────────────────────────────────────────
@@ -525,7 +605,7 @@
 
             const daysInMonth = new Date(year, month + 1, 0).getDate();
             const daysData = {};
-            for (let i = 1; i <= daysInMonth; i++) daysData[i] = { workout: false, dietBreak: false, sleep: null, weight: null };
+            for (let i = 1; i <= daysInMonth; i++) daysData[i] = { workout: false, dietBreak: false, sleep: null, weight: null, plan: null };
 
             logs.forEach(log => {
                 const d = getLogDate(log.timestamp);
@@ -535,6 +615,7 @@
                 if (log.type === 'diet')            daysData[day].dietBreak = true;
                 if (log.type === 'sleep'  && daysData[day].sleep   === null) daysData[day].sleep   = log.hours;
                 if (log.type === 'weight' && daysData[day].weight  === null) daysData[day].weight  = log.weight;
+                if (log.type === 'plan'   && daysData[day].plan    === null) daysData[day].plan    = log.followed;
             });
 
             const cells = [];
@@ -544,6 +625,7 @@
                 const isToday = (i === now.getDate() && month === now.getMonth() && year === now.getFullYear()) ? 'ring-2 ring-primary ring-offset-1' : '';
                 const indicators = [
                     d.dietBreak      ? '<span class="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-negative"></span>' : '',
+                    d.plan !== null  ? (d.plan ? '<span class="absolute top-0.5 left-0.5 text-[7px] leading-none text-emerald-600 font-bold">✓</span>' : '<span class="absolute top-0.5 left-0.5 text-[7px] leading-none text-orange-500 font-bold">✗</span>') : '',
                     d.sleep  !== null ? `<span class="absolute bottom-0.5 left-0.5 text-[7px] leading-none text-blue-600 font-semibold">${d.sleep}</span>`   : '',
                     d.weight !== null ? `<span class="absolute bottom-0.5 right-0.5 text-[7px] leading-none text-purple-600 font-semibold">${d.weight}</span>` : ''
                 ].join('');
