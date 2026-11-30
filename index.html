@@ -117,13 +117,12 @@
                             <li>• 3×10 Pushups (add reps each week)</li>
                             <li>• 3×1 min Planks (add 5–10 sec each week)</li>
                             <li>• 3×12 Dumbbell Row</li>
-                            <li>• 3×12 Romanian Deadlift</li>
                             <li>• 3×12 Overhead Press</li>
                             <li>• 2-mile walk after lifting</li>
                         </ul>
                     </div>
                     <div class="bg-emerald-50 border border-emerald-100 rounded-lg p-3">
-                        <p class="text-xs font-bold text-emerald-700 uppercase tracking-wider mb-2">Tue · Thu · Sat — Cardio</p>
+                        <p class="text-xs font-bold text-emerald-700 uppercase tracking-wider mb-2">Thu · Sat — Cardio</p>
                         <ul class="text-xs text-slate-700 space-y-1">
                             <li>• 2-mile jog (swap for walk if shins/knees are sore)</li>
                         </ul>
@@ -214,28 +213,26 @@
         let currentUser = null;
 
         const workouts = [
-            { id: 'pushups', name: 'Pushups', type: 'single', unit: 'reps' },
-            { id: 'planks', name: 'Planks', type: 'single', unit: 'min' },
-            { id: 'running', name: 'Running', type: 'single', unit: 'miles' },
-            { id: 'squats', name: 'Squats', type: 'double' },
-            { id: 'dumbbellRow', name: 'Dumbbell Row', type: 'double' },
-            { id: 'romanianDeadlift', name: 'Romanian Deadlift', type: 'double' },
-            { id: 'overheadPress', name: 'Overhead Press', type: 'double' }
+            { id: 'pushups',       name: 'Pushups',        type: 'single', unit: 'reps' },
+            { id: 'planks',        name: 'Planks',          type: 'single', unit: 'min'  },
+            { id: 'running',       name: 'Running',         type: 'single', unit: 'miles'},
+            { id: 'squats',        name: 'Squats',          type: 'double' },
+            { id: 'dumbbellRow',   name: 'Dumbbell Row',    type: 'double' },
+            { id: 'overheadPress', name: 'Overhead Press',  type: 'double' }
         ];
 
         function getTodayWorkouts() {
             const day = new Date().getDay();
             if (day === 2) return null; // Tuesday: rest
             if (LIFT_DAYS.has(day)) return [
-                { id: 'squats',           name: 'Squats',             type: 'double' },
-                { id: 'pushups',          name: 'Pushups',            type: 'single', unit: 'reps' },
-                { id: 'planks',           name: 'Planks',             type: 'single', unit: 'min' },
-                { id: 'dumbbellRow',      name: 'Dumbbell Row',       type: 'double' },
-                { id: 'romanianDeadlift', name: 'Romanian Deadlift',  type: 'double' },
-                { id: 'overheadPress',    name: 'Overhead Press',     type: 'double' },
-                { id: 'running',          name: 'Walk',               type: 'single', unit: 'miles' }
+                { id: 'squats',       name: 'Squats',        detail: '3×12 · 50 lb' },
+                { id: 'pushups',      name: 'Pushups',        detail: '3×10'          },
+                { id: 'planks',       name: 'Planks',         detail: '3×1 min'       },
+                { id: 'dumbbellRow',  name: 'Dumbbell Row',   detail: '3×12'          },
+                { id: 'overheadPress',name: 'Overhead Press', detail: '3×12'          },
+                { id: 'running',      name: 'Walk',           detail: '2 miles'       }
             ];
-            return [{ id: 'running', name: 'Jog', type: 'single', unit: 'miles' }];
+            return [{ id: 'running', name: 'Jog', detail: '2 miles' }];
         }
 
         const MEALS = [
@@ -388,7 +385,7 @@
                             <div class="flex items-center gap-3 p-3 bg-white border border-slate-200 shadow-sm rounded-xl">
                                 <div class="flex-1 min-w-0">
                                     <p class="text-sm font-semibold text-slate-800">${w.name}</p>
-                                    <p class="text-xs text-slate-400">5–8 PM</p>
+                                    <p class="text-xs text-slate-400">${w.detail}</p>
                                 </div>
                                 <div class="flex gap-2 shrink-0">${dn}${sk}</div>
                             </div>`);
