@@ -28,95 +28,28 @@
 
         <!-- Tab Nav -->
         <div class="flex gap-1 bg-slate-100 p-1 rounded-xl mb-6">
-            <button id="tab-btn-today" onclick="switchTab('today')" class="flex-1 py-2 text-sm font-semibold rounded-lg bg-white shadow-sm text-slate-800 transition-all">Today</button>
-            <button id="tab-btn-plan" onclick="switchTab('plan')" class="flex-1 py-2 text-sm font-semibold rounded-lg text-slate-500 transition-all">Plan</button>
+            <button id="tab-btn-today"    onclick="switchTab('today')"    class="flex-1 py-2 text-sm font-semibold rounded-lg bg-white shadow-sm text-slate-800 transition-all">Today</button>
+            <button id="tab-btn-plan"     onclick="switchTab('plan')"     class="flex-1 py-2 text-sm font-semibold rounded-lg text-slate-500 transition-all">Plan</button>
+            <button id="tab-btn-progress" onclick="switchTab('progress')" class="flex-1 py-2 text-sm font-semibold rounded-lg text-slate-500 transition-all">Progress</button>
         </div>
 
         <!-- TODAY TAB -->
-        <div id="tab-today" class="space-y-6">
+        <div id="tab-today" class="space-y-4">
 
-            <!-- Today Overview (filled by renderTodayOverview) -->
-            <section id="todayOverview" class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm"></section>
+            <!-- Date/time header -->
+            <div id="today-header" class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm"></div>
 
-            <!-- Tracking top slot: sleep + weight live here in the morning until logged -->
-            <div id="tracking-top" class="space-y-6">
-                <section id="sleep-section" class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm transition-opacity duration-300">
-                    <div class="flex justify-between items-baseline mb-4">
-                        <h2 class="text-lg font-semibold text-slate-800">Sleep Tracking</h2>
-                        <span id="sleep-logged-badge" class="hidden text-xs text-emerald-600 font-medium"></span>
-                    </div>
-                    <div class="flex items-center gap-3">
-                        <label class="text-sm font-medium text-slate-700 whitespace-nowrap">Hours slept</label>
-                        <input type="number" id="sleepInput" min="0" max="24" step="0.1" placeholder="e.g. 7.5" aria-label="Hours slept" class="w-20 p-2 border border-slate-300 rounded-lg bg-slate-50 text-center focus:outline-none focus:ring-2 focus:ring-blue-500">
-                        <button onclick="saveSleepLog()" class="flex-1 bg-blue-500 hover:bg-blue-600 text-white font-medium py-2 px-4 rounded-lg transition-colors">Save</button>
-                    </div>
-                </section>
-
-                <section id="weight-section" class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm transition-opacity duration-300">
-                    <div class="flex justify-between items-baseline mb-4">
-                        <h2 class="text-lg font-semibold text-slate-800">Daily Weigh-In</h2>
-                        <span id="weight-logged-badge" class="hidden text-xs text-emerald-600 font-medium"></span>
-                    </div>
-                    <div class="flex items-center gap-3">
-                        <label class="text-sm font-medium text-slate-700 whitespace-nowrap">Weight (lbs)</label>
-                        <input type="number" id="weightInput" min="0" step="0.1" placeholder="e.g. 175.5" aria-label="Weight in lbs" class="w-24 p-2 border border-slate-300 rounded-lg bg-slate-50 text-center focus:outline-none focus:ring-2 focus:ring-purple-500">
-                        <button onclick="saveWeightLog()" class="flex-1 bg-purple-500 hover:bg-purple-600 text-white font-medium py-2 px-4 rounded-lg transition-colors">Save</button>
-                    </div>
-                </section>
-            </div>
-
-            <!-- Meals Today -->
-            <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                <h2 class="text-lg font-semibold text-slate-800 mb-4">Meals Today</h2>
-                <div id="meals-today-list" class="space-y-2"></div>
+            <!-- Up Next -->
+            <section id="upnext-section">
+                <h2 class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2 px-1">Up Next</h2>
+                <div id="upnext-list" class="space-y-2"></div>
             </section>
 
-            <!-- Workouts -->
-            <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                <h2 class="text-lg font-semibold text-slate-800 border-b border-slate-100 pb-2 mb-4">Workouts</h2>
-                <div id="workout-checklist" class="space-y-2"></div>
+            <!-- Completed -->
+            <section id="completed-section" class="hidden">
+                <h2 class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2 px-1">Completed</h2>
+                <div id="completed-list" class="space-y-2"></div>
             </section>
-
-            <!-- Calendar -->
-            <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                <div class="flex justify-between items-center mb-4">
-                    <div class="flex items-center gap-2">
-                        <button onclick="changeMonth(-1)" aria-label="Previous month" class="p-1.5 hover:bg-slate-100 rounded text-slate-600 transition-colors">&larr;</button>
-                        <h2 class="text-lg font-semibold text-slate-800 w-32 text-center" id="calendarMonthLabel">Calendar</h2>
-                        <button onclick="changeMonth(1)" aria-label="Next month" class="p-1.5 hover:bg-slate-100 rounded text-slate-600 transition-colors">&rarr;</button>
-                    </div>
-                    <button onclick="resetCalendar()" class="text-xs text-slate-500 hover:text-slate-800 underline">Today</button>
-                </div>
-                <div class="grid grid-cols-7 gap-1 text-center text-xs font-medium text-slate-500 mb-2">
-                    <div>Su</div><div>Mo</div><div>Tu</div><div>We</div><div>Th</div><div>Fr</div><div>Sa</div>
-                </div>
-                <div id="calendarGrid" class="grid grid-cols-7 gap-1"></div>
-                <div class="flex gap-4 mt-4 text-xs text-slate-500 justify-center flex-wrap">
-                    <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-full bg-slate-100 border border-slate-200"></span> No Workout</span>
-                    <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-full bg-emerald-100 border border-emerald-300"></span> Workout</span>
-                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-negative"></span> Diet Break</span>
-                    <span class="flex items-center gap-1"><span class="text-[8px] text-blue-600 font-semibold">7.5</span> Sleep hrs</span>
-                    <span class="flex items-center gap-1"><span class="text-[8px] text-purple-600 font-semibold">175</span> Weight lbs</span>
-                </div>
-            </section>
-
-            <!-- Monthly Summary -->
-            <section class="bg-white p-5 rounded-xl border border-indigo-100 shadow-sm">
-                <div class="flex justify-between items-center mb-4">
-                    <h2 class="text-lg font-bold text-indigo-900">Monthly Summary</h2>
-                    <span class="text-[10px] bg-indigo-50 text-indigo-600 px-2 py-1 rounded-md uppercase tracking-wider font-bold border border-indigo-100" id="statsMonthLabel">Month Year</span>
-                </div>
-                <div id="monthlyStatsGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
-            </section>
-
-            <!-- History -->
-            <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                <h2 class="text-lg font-semibold text-slate-800 border-b border-slate-100 pb-2 mb-4">History Log</h2>
-                <ul id="historyList" class="space-y-3 max-h-64 overflow-y-auto text-sm text-slate-600"></ul>
-            </section>
-
-            <!-- Bottom tracking slot: sleep/weight move here after logged or past morning -->
-            <div id="tracking-bottom" class="space-y-6 hidden"></div>
 
         </div><!-- /tab-today -->
 
@@ -204,6 +137,48 @@
 
         </div><!-- /tab-plan -->
 
+        <!-- PROGRESS TAB -->
+        <div id="tab-progress" class="space-y-6 hidden">
+
+            <!-- Calendar with scores -->
+            <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                <div class="flex justify-between items-center mb-4">
+                    <div class="flex items-center gap-2">
+                        <button onclick="changeMonth(-1)" aria-label="Previous month" class="p-1.5 hover:bg-slate-100 rounded text-slate-600 transition-colors">&larr;</button>
+                        <h2 class="text-lg font-semibold text-slate-800 w-32 text-center" id="calendarMonthLabel">Calendar</h2>
+                        <button onclick="changeMonth(1)" aria-label="Next month" class="p-1.5 hover:bg-slate-100 rounded text-slate-600 transition-colors">&rarr;</button>
+                    </div>
+                    <button onclick="resetCalendar()" class="text-xs text-slate-500 hover:text-slate-800 underline">Today</button>
+                </div>
+                <div class="grid grid-cols-7 gap-1 text-center text-xs font-medium text-slate-500 mb-2">
+                    <div>Su</div><div>Mo</div><div>Tu</div><div>We</div><div>Th</div><div>Fr</div><div>Sa</div>
+                </div>
+                <div id="calendarGrid" class="grid grid-cols-7 gap-1"></div>
+                <div class="flex gap-3 mt-4 text-xs text-slate-500 justify-center flex-wrap">
+                    <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-full bg-emerald-100 border border-emerald-300 inline-block"></span> 90%+</span>
+                    <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-full bg-lime-100    border border-lime-300    inline-block"></span> 70–89%</span>
+                    <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-full bg-amber-100   border border-amber-300   inline-block"></span> 50–69%</span>
+                    <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-full bg-rose-100    border border-rose-300    inline-block"></span> &lt;50%</span>
+                </div>
+            </section>
+
+            <!-- Monthly Summary -->
+            <section class="bg-white p-5 rounded-xl border border-indigo-100 shadow-sm">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-lg font-bold text-indigo-900">Monthly Summary</h2>
+                    <span class="text-[10px] bg-indigo-50 text-indigo-600 px-2 py-1 rounded-md uppercase tracking-wider font-bold border border-indigo-100" id="statsMonthLabel">Month Year</span>
+                </div>
+                <div id="monthlyStatsGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
+            </section>
+
+            <!-- History -->
+            <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                <h2 class="text-lg font-semibold text-slate-800 border-b border-slate-100 pb-2 mb-4">History Log</h2>
+                <ul id="historyList" class="space-y-3 max-h-80 overflow-y-auto text-sm text-slate-600"></ul>
+            </section>
+
+        </div><!-- /tab-progress -->
+
     </main>
 
 
@@ -286,169 +261,151 @@
 
         // ── Tab switching ──────────────────────────────────────────
         window.switchTab = (tab) => {
-            document.getElementById('tab-today').classList.toggle('hidden', tab !== 'today');
-            document.getElementById('tab-plan').classList.toggle('hidden', tab !== 'plan');
             const base = 'flex-1 py-2 text-sm font-semibold rounded-lg transition-all';
-            document.getElementById('tab-btn-today').className = `${base} ${tab === 'today' ? 'bg-white shadow-sm text-slate-800' : 'text-slate-500'}`;
-            document.getElementById('tab-btn-plan').className  = `${base} ${tab === 'plan'  ? 'bg-white shadow-sm text-slate-800' : 'text-slate-500'}`;
+            ['today', 'plan', 'progress'].forEach(t => {
+                document.getElementById(`tab-${t}`).classList.toggle('hidden', tab !== t);
+                document.getElementById(`tab-btn-${t}`).className = `${base} ${tab === t ? 'bg-white shadow-sm text-slate-800' : 'text-slate-500'}`;
+            });
         };
 
-        // ── Today Overview ─────────────────────────────────────────
-        function renderTodayOverview() {
-            const now   = new Date();
-            const hour  = now.getHours() + now.getMinutes() / 60;
-            const days  = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-            const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-            const dateStr = `${days[now.getDay()]}, ${months[now.getMonth()]} ${now.getDate()}`;
-
-            // Meal context
-            let currentMeal = null, nextMeal = null;
-            if (hour < MEALS[0].start) {
-                nextMeal = MEALS[0];
-            } else {
-                for (let i = 0; i < MEALS.length; i++) {
-                    if (hour >= MEALS[i].start && hour < MEALS[i].end) {
-                        currentMeal = MEALS[i]; nextMeal = MEALS[i + 1] || null; break;
-                    }
-                    if (hour < MEALS[i].start) { nextMeal = MEALS[i]; break; }
-                }
-            }
-
-            const mealSection = currentMeal
-                ? `<div>
-                       <p class="text-[10px] uppercase font-bold text-emerald-600 tracking-wider mb-1">Now</p>
-                       <p class="font-semibold text-slate-800 text-sm">${currentMeal.name}</p>
-                       <p class="text-xs text-slate-500 mt-0.5">${currentMeal.what}</p>
-                       <p class="text-[10px] text-slate-400 mt-1">${currentMeal.cal} cal · ${currentMeal.protein} protein</p>
-                   </div>
-                   ${nextMeal ? `<div class="mt-3 pt-3 border-t border-slate-100">
-                       <p class="text-[10px] uppercase font-bold text-slate-400 tracking-wider mb-1">Next</p>
-                       <p class="font-medium text-slate-700 text-sm">${nextMeal.name}</p>
-                       <p class="text-[10px] text-slate-400">${nextMeal.cal} cal · ${nextMeal.protein} protein</p>
-                   </div>` : ''}`
-                : nextMeal
-                ? `<div>
-                       <p class="text-[10px] uppercase font-bold text-slate-400 tracking-wider mb-1">Up next</p>
-                       <p class="font-semibold text-slate-800 text-sm">${nextMeal.name}</p>
-                       <p class="text-xs text-slate-500 mt-0.5">${nextMeal.what}</p>
-                       <p class="text-[10px] text-slate-400 mt-1">${nextMeal.cal} cal · ${nextMeal.protein} protein</p>
-                   </div>`
-                : `<p class="text-sm text-slate-500">All meals done for today. Great work!</p>`;
-
-            // Workout context
-            const isLift    = LIFT_DAYS.has(now.getDay());
-            const isSun     = now.getDay() === 2;
-            const isWOTime  = hour >= 17 && hour < 20;
-
-            const workoutSection = isLift
-                ? `<p class="text-[10px] uppercase font-bold ${isWOTime ? 'text-primary' : 'text-slate-400'} tracking-wider mb-2">${isWOTime ? '🏋️ Workout Time!' : 'Lift Day · 5–8 PM'}</p>
-                   <ul class="text-xs text-slate-600 space-y-0.5">
-                       <li>· 3×12 Squats @ 50 lb</li>
-                       <li>· 3×10 Pushups</li>
-                       <li>· 3×1 min Planks</li>
-                       <li>· 3×12 Dumbbell Row</li>
-                       <li>· 3×12 Romanian Deadlift</li>
-                       <li>· 3×12 Overhead Press</li>
-                       <li>· 2-mile walk after</li>
-                   </ul>`
-                : isSun
-                ? `<p class="text-[10px] uppercase font-bold text-slate-400 tracking-wider mb-2">Rest Day</p>
-                   <p class="text-xs text-slate-600">· Easy walk or full rest</p>`
-                : `<p class="text-[10px] uppercase font-bold ${isWOTime ? 'text-primary' : 'text-slate-400'} tracking-wider mb-2">${isWOTime ? '🏃 Workout Time!' : 'Cardio Day · 5–8 PM'}</p>
-                   <p class="text-xs text-slate-600">· 2-mile jog</p>`;
-
-            document.getElementById('todayOverview').innerHTML = `
-                <h2 class="text-lg font-bold text-slate-800 mb-4">${dateStr}</h2>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div class="bg-slate-50 p-3 rounded-lg border border-slate-100">${mealSection}</div>
-                    <div class="bg-slate-50 p-3 rounded-lg border border-slate-100">${workoutSection}</div>
-                </div>`;
+        // ── Today Tab ─────────────────────────────────────────────
+        function completedItem(label, value, success) {
+            const bg   = success ? 'bg-emerald-50 border-emerald-100' : 'bg-orange-50 border-orange-100';
+            const icon = success ? '✓' : '✗';
+            const ic   = success ? 'text-emerald-500' : 'text-orange-500';
+            const vc   = success ? 'text-slate-500'   : 'text-orange-600';
+            return `<div class="flex items-center gap-3 p-3 ${bg} rounded-xl border">
+                <span class="${ic} text-sm font-bold w-4 shrink-0">${icon}</span>
+                <p class="flex-1 text-sm font-medium text-slate-700">${label}</p>
+                <p class="text-xs font-medium ${vc}">${value}</p>
+            </div>`;
         }
 
-        // ── Workout form ───────────────────────────────────────────
-        function initUI() {
-
-            renderCalendar([]);
-            renderTodayOverview();
-            updateTrackingPosition([]);
-            renderWorkoutChecklist();
-            renderMealsToday([]);
-            setInterval(() => { renderTodayOverview(); updateTrackingPosition(currentLogs); renderWorkoutChecklist(); renderMealsToday(currentMealLogs); }, 60000);
-        }
-
-        // ── Tracking position (morning → top, logged → bottom/greyed) ──
-        function updateTrackingPosition(logs) {
-            const now = new Date();
-            const isMorning = now.getHours() < 12;
+        function renderTodayTab() {
+            const now        = new Date();
+            const hour       = now.getHours();
+            const dateStr    = `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`;
             const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
-            const sleepToday  = logs.find(l => l.type === 'sleep'  && getLogDate(l.timestamp) >= todayStart);
-            const weightToday = logs.find(l => l.type === 'weight' && getLogDate(l.timestamp) >= todayStart);
+            // Date/time header
+            const DAYS   = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+            const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+            const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            document.getElementById('today-header').innerHTML = `
+                <div class="flex justify-between items-center">
+                    <div>
+                        <p class="text-xl font-bold text-slate-900">${DAYS[now.getDay()]}</p>
+                        <p class="text-sm text-slate-500">${MONTHS[now.getMonth()]} ${now.getDate()}</p>
+                    </div>
+                    <p class="text-3xl font-mono font-bold text-primary">${timeStr}</p>
+                </div>`;
 
-            const sleepEl  = document.getElementById('sleep-section');
-            const weightEl = document.getElementById('weight-section');
-            const topSlot  = document.getElementById('tracking-top');
-            const botSlot  = document.getElementById('tracking-bottom');
+            const fmt    = h => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
+            const upNext = [], done = [];
 
-            [
-                { el: sleepEl,  atTop: isMorning && !sleepToday  },
-                { el: weightEl, atTop: isMorning && !weightToday }
-            ].forEach(({ el, atTop }) => {
-                const target = atTop ? topSlot : botSlot;
-                if (!target.contains(el)) target.appendChild(el);
+            // Sleep
+            const sleepLogged = currentLogs.find(l => l.type === 'sleep' && getLogDate(l.timestamp) >= todayStart);
+            if (sleepLogged) {
+                done.push(completedItem('Sleep', `${sleepLogged.hours} hrs`, true));
+            } else {
+                upNext.push(`
+                    <div class="flex items-center gap-3 p-3 bg-white rounded-xl border border-slate-200 shadow-sm">
+                        <div class="flex-1 min-w-0">
+                            <p class="text-sm font-semibold text-slate-800">Sleep</p>
+                            <p class="text-xs text-slate-400">Hours last night</p>
+                        </div>
+                        <input type="number" id="sleepInput" min="0" max="24" step="0.1" placeholder="hrs" aria-label="Hours slept"
+                            class="w-16 p-2 border border-slate-300 rounded-lg bg-slate-50 text-center text-sm focus:outline-none focus:ring-2 focus:ring-blue-400">
+                        <button onclick="saveSleepLog()" class="px-3 py-2 bg-blue-500 hover:bg-blue-600 text-white text-sm font-medium rounded-lg transition-colors">Save</button>
+                    </div>`);
+            }
+
+            // Weight
+            const weightLogged = currentLogs.find(l => l.type === 'weight' && getLogDate(l.timestamp) >= todayStart);
+            if (weightLogged) {
+                done.push(completedItem('Weigh In', `${weightLogged.weight} lbs`, true));
+            } else {
+                upNext.push(`
+                    <div class="flex items-center gap-3 p-3 bg-white rounded-xl border border-slate-200 shadow-sm">
+                        <div class="flex-1 min-w-0">
+                            <p class="text-sm font-semibold text-slate-800">Weigh In</p>
+                            <p class="text-xs text-slate-400">Daily weight</p>
+                        </div>
+                        <input type="number" id="weightInput" min="0" step="0.1" placeholder="lbs" aria-label="Weight in lbs"
+                            class="w-20 p-2 border border-slate-300 rounded-lg bg-slate-50 text-center text-sm focus:outline-none focus:ring-2 focus:ring-purple-400">
+                        <button onclick="saveWeightLog()" class="px-3 py-2 bg-purple-500 hover:bg-purple-600 text-white text-sm font-medium rounded-lg transition-colors">Save</button>
+                    </div>`);
+            }
+
+            // Meals
+            MEALS.forEach(m => {
+                const mealLog = currentMealLogs.find(l => l.date === dateStr && l.meal === m.name);
+                const started = hour >= m.start;
+                if (mealLog) {
+                    done.push(completedItem(m.name, mealLog.followed ? 'On plan' : 'Off plan', mealLog.followed));
+                } else {
+                    const on  = `<button onclick="saveMealLog('${m.name}',true)"  class="flex-1 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors">✓ On plan</button>`;
+                    const off = `<button onclick="saveMealLog('${m.name}',false)" class="flex-1 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-red-300 hover:text-red-500 transition-colors">✗ Off plan</button>`;
+                    upNext.push(`
+                        <div class="flex items-center gap-3 p-3 ${started ? 'bg-white border-slate-200 shadow-sm' : 'bg-slate-50 border-slate-100 opacity-50'} rounded-xl border">
+                            <div class="flex-1 min-w-0">
+                                <p class="text-sm font-semibold text-slate-800">${m.name}</p>
+                                <p class="text-xs text-slate-400">${fmt(m.start)}–${fmt(m.end)}</p>
+                            </div>
+                            ${started ? `<div class="flex gap-2 shrink-0">${on}${off}</div>` : `<span class="text-xs text-slate-400 shrink-0">Not yet</span>`}
+                        </div>`);
+                }
             });
 
-            topSlot.classList.toggle('hidden', topSlot.children.length === 0);
-            botSlot.classList.toggle('hidden', botSlot.children.length === 0);
-
-            sleepEl.classList.toggle('opacity-50',  !!sleepToday);
-            weightEl.classList.toggle('opacity-50', !!weightToday);
-
-            const sleepBadge  = document.getElementById('sleep-logged-badge');
-            const weightBadge = document.getElementById('weight-logged-badge');
-            if (sleepToday) {
-                sleepBadge.textContent = `✓ ${sleepToday.hours} hrs`;
-                sleepBadge.classList.remove('hidden');
+            // Workout
+            const todayEx = getTodayWorkouts();
+            if (!todayEx) {
+                done.push(`<div class="flex items-center gap-3 p-3 bg-slate-50 rounded-xl border border-slate-100">
+                    <span class="text-slate-400 text-sm font-bold w-4 shrink-0">—</span>
+                    <p class="text-sm text-slate-500">Rest day — easy walk or full rest</p>
+                </div>`);
             } else {
-                sleepBadge.classList.add('hidden');
+                todayEx.forEach(w => {
+                    const exLog = currentLogs.find(l => l.type === 'workout_check' && l.date === dateStr && l.exerciseId === w.id);
+                    if (exLog) {
+                        done.push(completedItem(w.name, exLog.done ? 'Done' : 'Skipped', exLog.done));
+                    } else {
+                        const dn = `<button onclick="saveWorkoutCheck('${w.id}','${w.name}',true)"  class="flex-1 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors">✓ Done</button>`;
+                        const sk = `<button onclick="saveWorkoutCheck('${w.id}','${w.name}',false)" class="flex-1 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-red-300 hover:text-red-500 transition-colors">✗ Skip</button>`;
+                        upNext.push(`
+                            <div class="flex items-center gap-3 p-3 bg-white border border-slate-200 shadow-sm rounded-xl">
+                                <div class="flex-1 min-w-0">
+                                    <p class="text-sm font-semibold text-slate-800">${w.name}</p>
+                                    <p class="text-xs text-slate-400">5–8 PM</p>
+                                </div>
+                                <div class="flex gap-2 shrink-0">${dn}${sk}</div>
+                            </div>`);
+                    }
+                });
             }
-            if (weightToday) {
-                weightBadge.textContent = `✓ ${weightToday.weight} lbs`;
-                weightBadge.classList.remove('hidden');
-            } else {
-                weightBadge.classList.add('hidden');
-            }
+
+            // Preserve any in-progress input values across re-render
+            const prevSleep  = document.getElementById('sleepInput')?.value;
+            const prevWeight = document.getElementById('weightInput')?.value;
+
+            const upnextList       = document.getElementById('upnext-list');
+            const completedList    = document.getElementById('completed-list');
+            const completedSection = document.getElementById('completed-section');
+
+            upnextList.innerHTML  = upNext.join('') || '<p class="text-sm text-slate-400 italic text-center py-6">All done for today!</p>';
+            completedList.innerHTML = done.join('');
+            completedSection.classList.toggle('hidden', done.length === 0);
+
+            if (prevSleep  && document.getElementById('sleepInput'))  document.getElementById('sleepInput').value  = prevSleep;
+            if (prevWeight && document.getElementById('weightInput')) document.getElementById('weightInput').value = prevWeight;
         }
 
-        // ── Workout checklist ─────────────────────────────────────
-        function renderWorkoutChecklist() {
-            const now = new Date();
-            const dateStr = `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`;
-            const todayChecks = currentLogs.filter(l => l.type === 'workout_check' && l.date === dateStr);
-            const todayEx = getTodayWorkouts();
-            const container = document.getElementById('workout-checklist');
-
-            if (!todayEx) {
-                container.innerHTML = '<p class="text-sm text-slate-500 py-2">Rest day — easy walk or full rest.</p>';
-                return;
-            }
-
-            const btn = (exId, exName, yes) => {
-                const log    = todayChecks.find(l => l.exerciseId === exId);
-                const active = log ? log.done === yes : false;
-                const base   = 'flex-1 py-1.5 rounded-lg border-2 text-xs font-semibold transition-colors';
-                const cls    = active
-                    ? (yes ? `${base} border-emerald-500 bg-emerald-50 text-emerald-700`
-                           : `${base} border-orange-500 bg-orange-50 text-orange-700`)
-                    : `${base} border-slate-200 text-slate-500 ${yes ? 'hover:border-emerald-300 hover:text-emerald-600' : 'hover:border-red-300 hover:text-red-600'}`;
-                return `<button onclick="saveWorkoutCheck('${exId}','${exName}',${yes})" class="${cls}">${yes ? '✓ Done' : '✗ Skip'}</button>`;
-            };
-
-            container.innerHTML = todayEx.map(w => `
-                <div class="flex items-center gap-3 p-3 rounded-lg border border-slate-100 bg-slate-50">
-                    <p class="flex-1 text-sm font-medium text-slate-700">${w.name}</p>
-                    <div class="flex gap-2 shrink-0">${btn(w.id, w.name, true)}${btn(w.id, w.name, false)}</div>
-                </div>`).join('');
+        // ── App init ───────────────────────────────────────────────
+        function initUI() {
+            renderCalendar([]);
+            updateMonthlySummary([]);
+            renderTodayTab();
+            setInterval(() => renderTodayTab(), 60000);
         }
 
         window.saveWorkoutCheck = async (exerciseId, name, done) => {
@@ -512,22 +469,26 @@
             const refresh = () => {
                 currentLogs = [...dietLogs, ...workoutLogs, ...legacyLogs, ...sleepLogs, ...weightLogs, ...workoutCheckLogs]
                     .sort((a, b) => getMillis(b.timestamp) - getMillis(a.timestamp));
+                currentMealLogs = mealLogs;
                 renderCalendar(currentLogs);
                 updateMonthlySummary(currentLogs);
-                updateTrackingPosition(currentLogs);
-                renderWorkoutChecklist();
-                currentMealLogs = mealLogs;
-                renderMealsToday(mealLogs);
+                renderTodayTab();
 
                 const list = document.getElementById('historyList');
-                if (!currentLogs.length) {
+                const historyEntries = [
+                    ...currentLogs.filter(l => l.type !== 'workout_check'),
+                    ...mealLogs.map(ml => ({ ...ml, _isMeal: true }))
+                ].sort((a, b) => getMillis(b.timestamp) - getMillis(a.timestamp)).slice(0, 60);
+
+                if (!historyEntries.length) {
                     list.innerHTML = '<li class="text-slate-400 italic">No history logged yet.</li>';
                     return;
                 }
-                list.innerHTML = currentLogs.filter(l => l.type !== 'workout_check').slice(0, 50).map(log => {
+                list.innerHTML = historyEntries.map(log => {
                     const date = getLogDate(log.timestamp).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
                     let text;
-                    if      (log.type === 'diet')    text = `<span class="text-negative font-medium">Diet Break:</span> ${escapeHtml(log.description)}`;
+                    if      (log._isMeal)           text = `<span class="${log.followed ? 'text-emerald-600' : 'text-orange-500'} font-medium">${log.followed ? '✓' : '✗'} ${escapeHtml(log.meal)}:</span> ${log.followed ? 'On plan' : 'Off plan'}`;
+                    else if (log.type === 'diet')    text = `<span class="text-negative font-medium">Diet Break:</span> ${escapeHtml(log.description)}`;
                     else if (log.type === 'sleep')   text = `<span class="text-blue-500 font-medium">Sleep:</span> ${log.hours} hrs`;
                     else if (log.type === 'weight')  text = `<span class="text-purple-500 font-medium">Weight:</span> ${log.weight} lbs`;
                     else text = `<span class="text-primary font-medium">Workout:</span> ${(log.exercises || []).map(e => e.weight ? `${escapeHtml(e.name)} (${e.weight}lbs x ${e.reps})` : `${escapeHtml(e.name)} (${e.value}${e.unit})`).join(', ')}`;
@@ -544,42 +505,6 @@
             unsubscribers.push(onSnapshot(collection(db, 'meal_logs'),     s => { mealLogs         = s.docs.map(d => ({id: d.id, ...d.data()}));                          refresh(); }));
         }
 
-        // ── Meals Today ───────────────────────────────────────────
-        function renderMealsToday(logs) {
-            const now = new Date();
-            const hour = now.getHours();
-            const todayStr = `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`;
-            const todayLogs = logs.filter(l => l.date === todayStr);
-
-            const fmt = h => { const ampm = h < 12 ? 'am' : 'pm'; return `${h % 12 || 12}${ampm}`; };
-
-            document.getElementById('meals-today-list').innerHTML = MEALS.map(meal => {
-                const started  = hour >= meal.start;
-                const current  = hour >= meal.start && hour < meal.end;
-                const log      = todayLogs.find(l => l.meal === meal.name);
-                const followed = log ? log.followed : null;
-
-                const btn = (yes) => {
-                    const active = followed === yes;
-                    const base   = 'flex-1 py-1.5 rounded-lg border-2 text-xs font-semibold transition-colors';
-                    const cls    = active
-                        ? (yes ? `${base} border-emerald-500 bg-emerald-50 text-emerald-700`
-                               : `${base} border-orange-500 bg-orange-50 text-orange-700`)
-                        : `${base} border-slate-200 text-slate-500 hover:border-${yes ? 'emerald' : 'red'}-300`;
-                    return `<button onclick="saveMealLog('${meal.name}',${yes})" class="${cls}">${yes ? '✓ On plan' : '✗ Off plan'}</button>`;
-                };
-
-                return `
-                <div class="flex items-center gap-3 p-3 rounded-lg border ${current ? 'border-primary/30 bg-primary/5' : 'border-slate-100 bg-slate-50'} ${!started ? 'opacity-40' : ''}">
-                    <div class="flex-1 min-w-0">
-                        <p class="text-sm font-medium ${current ? 'text-primary' : 'text-slate-700'} truncate">${meal.name}</p>
-                        <p class="text-[11px] text-slate-400">${fmt(meal.start)}–${fmt(meal.end)}</p>
-                    </div>
-                    ${started ? `<div class="flex gap-2 shrink-0">${btn(true)}${btn(false)}</div>` : `<span class="text-xs text-slate-400 shrink-0">Not yet</span>`}
-                </div>`;
-            }).join('');
-        }
-
         window.saveMealLog = async (mealName, followed) => {
             if (!currentUser) return;
             const now = new Date();
@@ -593,6 +518,7 @@
         // ── Calendar ───────────────────────────────────────────────
         window.renderCalendar = (logs) => {
             const grid  = document.getElementById('calendarGrid');
+            if (!grid) return;
             const now   = new Date();
             const year  = currentCalendarDate.getFullYear();
             const month = currentCalendarDate.getMonth();
@@ -600,30 +526,60 @@
 
             const daysInMonth = new Date(year, month + 1, 0).getDate();
             const daysData = {};
-            for (let i = 1; i <= daysInMonth; i++) daysData[i] = { workout: false, dietBreak: false, sleep: null, weight: null };
+            for (let i = 1; i <= daysInMonth; i++) daysData[i] = { done: 0, hasSleep: false, hasWeight: false, dietBreak: false };
 
             logs.forEach(log => {
+                if (log.type === 'workout_check') {
+                    if (!log.date) return;
+                    const [y, m2, d2] = log.date.split('-').map(Number);
+                    if (y !== year || m2 - 1 !== month) return;
+                    daysData[d2].done++;
+                    return;
+                }
                 const d = getLogDate(log.timestamp);
                 if (d.getFullYear() !== year || d.getMonth() !== month) return;
                 const day = d.getDate();
-                if (log.type === 'workout_session')             daysData[day].workout  = true;
-                if (log.type === 'workout_check' && log.done)  daysData[day].workout  = true;
-                if (log.type === 'diet')                        daysData[day].dietBreak = true;
-                if (log.type === 'sleep'  && daysData[day].sleep   === null) daysData[day].sleep   = log.hours;
-                if (log.type === 'weight' && daysData[day].weight  === null) daysData[day].weight  = log.weight;
+                if (log.type === 'diet')   { daysData[day].dietBreak = true; }
+                if (log.type === 'sleep'  && !daysData[day].hasSleep)  { daysData[day].done++; daysData[day].hasSleep  = true; }
+                if (log.type === 'weight' && !daysData[day].hasWeight) { daysData[day].done++; daysData[day].hasWeight = true; }
             });
+
+            currentMealLogs.forEach(ml => {
+                if (!ml.date) return;
+                const [y, m2, d2] = ml.date.split('-').map(Number);
+                if (y !== year || m2 - 1 !== month) return;
+                daysData[d2].done++;
+            });
+
+            const getExpected = (d, m, y) => {
+                const dow = new Date(y, m, d).getDay();
+                if (dow === 2) return 6;         // Rest: 2 health + 4 meals
+                if (LIFT_DAYS.has(dow)) return 13; // Lift: 2 + 4 + 7
+                return 7;                        // Cardio: 2 + 4 + 1
+            };
 
             const cells = [];
             for (let i = 0; i < new Date(year, month, 1).getDay(); i++) cells.push('<div></div>');
             for (let i = 1; i <= daysInMonth; i++) {
-                const d = daysData[i];
-                const isToday = (i === now.getDate() && month === now.getMonth() && year === now.getFullYear()) ? 'ring-2 ring-primary ring-offset-1' : '';
-                const indicators = [
-                    d.dietBreak       ? '<span class="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-negative"></span>' : '',
-                    d.sleep  !== null ? `<span class="absolute bottom-0.5 left-0.5 text-[7px] leading-none text-blue-600 font-semibold">${d.sleep}</span>`   : '',
-                    d.weight !== null ? `<span class="absolute bottom-0.5 right-0.5 text-[7px] leading-none text-purple-600 font-semibold">${d.weight}</span>` : ''
-                ].join('');
-                cells.push(`<div class="relative flex items-center justify-center h-10 rounded-lg border ${d.workout ? 'bg-emerald-100 border-emerald-300 text-emerald-800' : 'bg-slate-100 border-slate-200 text-slate-400'} ${isToday} text-sm font-medium">${i}${indicators}</div>`);
+                const d       = daysData[i];
+                const isToday = i === now.getDate() && month === now.getMonth() && year === now.getFullYear();
+                const isFuture = new Date(year, month, i) > now;
+
+                let colorCls = 'bg-slate-100 border-slate-200 text-slate-400';
+                let scoreHtml = '';
+
+                if (!isFuture && d.done > 0) {
+                    const pct = Math.min(100, Math.round(d.done / getExpected(i, month, year) * 100));
+                    if      (pct >= 90) colorCls = 'bg-emerald-100 border-emerald-300 text-emerald-800';
+                    else if (pct >= 70) colorCls = 'bg-lime-100    border-lime-300    text-lime-800';
+                    else if (pct >= 50) colorCls = 'bg-amber-100   border-amber-300   text-amber-800';
+                    else                colorCls = 'bg-rose-100    border-rose-300    text-rose-800';
+                    scoreHtml = `<span class="absolute bottom-0.5 left-1/2 -translate-x-1/2 text-[6px] leading-none font-bold opacity-70">${pct}%</span>`;
+                }
+
+                const ring    = isToday ? 'ring-2 ring-primary ring-offset-1' : '';
+                const dietDot = d.dietBreak ? '<span class="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-negative"></span>' : '';
+                cells.push(`<div class="relative flex items-center justify-center h-10 rounded-lg border ${colorCls} ${ring} text-sm font-medium">${i}${scoreHtml}${dietDot}</div>`);
             }
             grid.innerHTML = cells.join('');
         };
