@@ -65,6 +65,12 @@
                 </section>
             </div>
 
+            <!-- Meals Today -->
+            <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                <h2 class="text-lg font-semibold text-slate-800 mb-4">Meals Today</h2>
+                <div id="meals-today-list" class="space-y-2"></div>
+            </section>
+
             <!-- Plan Check-In -->
             <section id="plan-checkin-section" class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm transition-opacity duration-300">
                 <div class="flex justify-between items-baseline mb-3">
@@ -225,7 +231,7 @@
     <script type="module">
         import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, collection, addDoc, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, collection, addDoc, doc, setDoc, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         const userFirebaseConfig = {
             apiKey: "AIzaSyD2tz4O41nHGlWii8tJJk9mDnwlWz7s4WI",
@@ -262,6 +268,7 @@
 
         let currentCalendarDate = new Date();
         let currentLogs = [];
+        let currentMealLogs = [];
 
         const getLogDate = (ts) => {
             if (!ts) return new Date();
@@ -385,7 +392,8 @@
             renderTodayOverview();
             updateTrackingPosition([]);
             updateCheckinState([]);
-            setInterval(() => { renderTodayOverview(); updateTrackingPosition(currentLogs); updateCheckinState(currentLogs); }, 60000);
+            renderMealsToday([]);
+            setInterval(() => { renderTodayOverview(); updateTrackingPosition(currentLogs); updateCheckinState(currentLogs); renderMealsToday(currentMealLogs); }, 60000);
         }
 
         // ── Tracking position (morning → top, logged → bottom/greyed) ──
@@ -541,7 +549,7 @@
             unsubscribers.forEach(fn => fn());
             unsubscribers = [];
 
-            let dietLogs = [], workoutLogs = [], legacyLogs = [], sleepLogs = [], weightLogs = [], planLogs = [];
+            let dietLogs = [], workoutLogs = [], legacyLogs = [], sleepLogs = [], weightLogs = [], planLogs = [], mealLogs = [];
             const refresh = () => {
                 currentLogs = [...dietLogs, ...workoutLogs, ...legacyLogs, ...sleepLogs, ...weightLogs, ...planLogs]
                     .sort((a, b) => getMillis(b.timestamp) - getMillis(a.timestamp));
@@ -549,6 +557,8 @@
                 updateMonthlySummary(currentLogs);
                 updateTrackingPosition(currentLogs);
                 updateCheckinState(currentLogs);
+                currentMealLogs = mealLogs;
+                renderMealsToday(mealLogs);
 
                 const list = document.getElementById('historyList');
                 if (!currentLogs.length) {
@@ -572,8 +582,55 @@
             unsubscribers.push(onSnapshot(collection(db, 'workout_logs'), s => { legacyLogs   = s.docs.map(d => ({id: d.id, type: d.data().type ?? 'workout_session', ...d.data()})); refresh(); }));
             unsubscribers.push(onSnapshot(collection(db, 'sleep_logs'),   s => { sleepLogs  = s.docs.map(d => ({id: d.id, type: 'sleep',  ...d.data()})); refresh(); }));
             unsubscribers.push(onSnapshot(collection(db, 'weight_logs'),  s => { weightLogs = s.docs.map(d => ({id: d.id, type: 'weight', ...d.data()})); refresh(); }));
-            unsubscribers.push(onSnapshot(collection(db, 'plan_logs'),    s => { planLogs   = s.docs.map(d => ({id: d.id, type: 'plan',   ...d.data()})); refresh(); }));
+            unsubscribers.push(onSnapshot(collection(db, 'plan_logs'),    s => { planLogs  = s.docs.map(d => ({id: d.id, type: 'plan',  ...d.data()})); refresh(); }));
+            unsubscribers.push(onSnapshot(collection(db, 'meal_logs'),    s => { mealLogs  = s.docs.map(d => ({id: d.id, ...d.data()}));                 refresh(); }));
         }
+
+        // ── Meals Today ───────────────────────────────────────────
+        function renderMealsToday(logs) {
+            const now = new Date();
+            const hour = now.getHours();
+            const todayStr = `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`;
+            const todayLogs = logs.filter(l => l.date === todayStr);
+
+            const fmt = h => { const ampm = h < 12 ? 'am' : 'pm'; return `${h % 12 || 12}${ampm}`; };
+
+            document.getElementById('meals-today-list').innerHTML = MEALS.map(meal => {
+                const started  = hour >= meal.start;
+                const current  = hour >= meal.start && hour < meal.end;
+                const log      = todayLogs.find(l => l.meal === meal.name);
+                const followed = log ? log.followed : null;
+
+                const btn = (yes) => {
+                    const active = followed === yes;
+                    const base   = 'flex-1 py-1.5 rounded-lg border-2 text-xs font-semibold transition-colors';
+                    const cls    = active
+                        ? (yes ? `${base} border-emerald-500 bg-emerald-50 text-emerald-700`
+                               : `${base} border-orange-500 bg-orange-50 text-orange-700`)
+                        : `${base} border-slate-200 text-slate-500 hover:border-${yes ? 'emerald' : 'red'}-300`;
+                    return `<button onclick="saveMealLog('${meal.name}',${yes})" class="${cls}">${yes ? '✓ On plan' : '✗ Off plan'}</button>`;
+                };
+
+                return `
+                <div class="flex items-center gap-3 p-3 rounded-lg border ${current ? 'border-primary/30 bg-primary/5' : 'border-slate-100 bg-slate-50'} ${!started ? 'opacity-40' : ''}">
+                    <div class="flex-1 min-w-0">
+                        <p class="text-sm font-medium ${current ? 'text-primary' : 'text-slate-700'} truncate">${meal.name}</p>
+                        <p class="text-[11px] text-slate-400">${fmt(meal.start)}–${fmt(meal.end)}</p>
+                    </div>
+                    ${started ? `<div class="flex gap-2 shrink-0">${btn(true)}${btn(false)}</div>` : `<span class="text-xs text-slate-400 shrink-0">Not yet</span>`}
+                </div>`;
+            }).join('');
+        }
+
+        window.saveMealLog = async (mealName, followed) => {
+            if (!currentUser) return;
+            const now = new Date();
+            const dateStr = `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`;
+            const docId   = `${currentUser.uid}_${dateStr}_${mealName.replace(/\s+/g,'_')}`;
+            try {
+                await setDoc(doc(db, 'meal_logs', docId), { meal: mealName, date: dateStr, followed, userId: currentUser.uid, timestamp: serverTimestamp() });
+            } catch(e) { showToast('DB Error: ' + e.message); }
+        };
 
         // ── Calendar ───────────────────────────────────────────────
         window.renderCalendar = (logs) => {
