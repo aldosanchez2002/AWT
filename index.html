@@ -65,14 +65,6 @@
                 </section>
             </div>
 
-            <!-- Diet Control -->
-            <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-                <h2 class="text-lg font-semibold text-slate-800 mb-4">Diet Control</h2>
-                <button onclick="openDietModal()" class="w-full bg-negative hover:bg-negativeHover text-white font-medium py-3 rounded-lg transition-colors">
-                    Add Diet Break
-                </button>
-            </section>
-
             <!-- Plan Check-In -->
             <section id="plan-checkin-section" class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm transition-opacity duration-300">
                 <div class="flex justify-between items-baseline mb-3">
@@ -229,18 +221,6 @@
 
     </main>
 
-    <!-- Diet Modal -->
-    <div id="dietModal" class="hidden fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-40">
-        <div class="bg-white p-6 rounded-xl w-full max-w-sm shadow-xl">
-            <h3 class="text-lg font-bold mb-2">Log Diet Break</h3>
-            <p class="text-sm text-slate-500 mb-4">What did you eat?</p>
-            <textarea id="dietDesc" maxlength="500" class="w-full border border-slate-300 p-3 rounded-lg mb-4 focus:ring-2 focus:ring-negative focus:outline-none" rows="3" placeholder="e.g. pizza..."></textarea>
-            <div class="flex justify-end gap-3">
-                <button onclick="closeDietModal()" class="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg transition-colors">Cancel</button>
-                <button onclick="saveDietBreak()" class="px-4 py-2 bg-negative hover:bg-negativeHover text-white rounded-lg transition-colors">Save</button>
-            </div>
-        </div>
-    </div>
 
     <script type="module">
         import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -635,18 +615,6 @@
         };
 
         // ── Save actions ───────────────────────────────────────────
-        let isSavingDiet = false;
-        window.saveDietBreak = async () => {
-            const desc = document.getElementById('dietDesc').value.trim();
-            if (!desc || !currentUser || isSavingDiet) return;
-            isSavingDiet = true;
-            try {
-                await addDoc(collection(db, 'diet_breaks'), { description: desc, userId: currentUser.uid, timestamp: serverTimestamp() });
-                closeDietModal(); showToast("Diet break recorded");
-            } catch(e) { showToast("DB Error: " + e.message); }
-            finally { isSavingDiet = false; }
-        };
-
         let isSavingWorkout = false;
         window.saveWorkoutSession = async () => {
             if (isSavingWorkout) return;
@@ -704,11 +672,6 @@
         window.changeMonth  = (d) => { currentCalendarDate = new Date(currentCalendarDate.getFullYear(), currentCalendarDate.getMonth() + d, 1); renderCalendar(currentLogs); updateMonthlySummary(currentLogs); };
         window.resetCalendar = () => { currentCalendarDate = new Date(); renderCalendar(currentLogs); updateMonthlySummary(currentLogs); };
         window.showToast     = (m) => { const t = document.getElementById('toast'); t.textContent = m; t.classList.remove('hidden'); setTimeout(() => t.classList.add('hidden'), 3000); };
-        window.openDietModal  = () => { document.getElementById('dietModal').classList.remove('hidden'); document.getElementById('dietDesc').focus(); };
-        window.closeDietModal = () => { document.getElementById('dietModal').classList.add('hidden'); document.getElementById('dietDesc').value = ''; };
-
-        document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDietModal(); });
-
         onAuthStateChanged(auth, u => { currentUser = u; if (u) setupRealtimeLogs(); });
         initUI();
         signInAnonymously(auth);
