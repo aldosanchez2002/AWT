@@ -214,7 +214,7 @@
     <script type="module">
         import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, collection, addDoc, doc, setDoc, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, collection, addDoc, doc, setDoc, onSnapshot, serverTimestamp, query, where } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         const userFirebaseConfig = {
             apiKey: "AIzaSyD2tz4O41nHGlWii8tJJk9mDnwlWz7s4WI",
@@ -669,14 +669,16 @@
                 }).join('');
             };
 
-            unsubscribers.push(onSnapshot(collection(db, 'diet_breaks'),  s => { dietLogs    = s.docs.map(d => ({id: d.id, type: 'diet',            ...d.data()})); refresh(); }));
-            unsubscribers.push(onSnapshot(collection(db, 'workouts'),     s => { workoutLogs  = s.docs.map(d => ({id: d.id, type: 'workout_session', ...d.data()})); refresh(); }));
-            unsubscribers.push(onSnapshot(collection(db, 'workout_logs'), s => { legacyLogs   = s.docs.map(d => ({id: d.id, type: d.data().type ?? 'workout_session', ...d.data()})); refresh(); }));
-            unsubscribers.push(onSnapshot(collection(db, 'sleep_logs'),   s => { sleepLogs  = s.docs.map(d => ({id: d.id, type: 'sleep',  ...d.data()})); refresh(); }));
-            unsubscribers.push(onSnapshot(collection(db, 'weight_logs'),  s => { weightLogs = s.docs.map(d => ({id: d.id, type: 'weight', ...d.data()})); refresh(); }));
-            unsubscribers.push(onSnapshot(collection(db, 'workout_checks'), s => { workoutCheckLogs = s.docs.map(d => ({id: d.id, type: 'workout_check', ...d.data()})); refresh(); }));
-            unsubscribers.push(onSnapshot(collection(db, 'meal_logs'),  s => { mealLogs  = s.docs.map(d => ({id: d.id, ...d.data()}));                       refresh(); }));
-            unsubscribers.push(onSnapshot(collection(db, 'snack_logs'), s => { snackLogs = s.docs.map(d => ({id: d.id, type: 'snack', ...d.data()}));           refresh(); }));
+            const uid = currentUser.uid;
+            const q = col => query(collection(db, col), where('userId', '==', uid));
+            unsubscribers.push(onSnapshot(q('diet_breaks'),    s => { dietLogs         = s.docs.map(d => ({id: d.id, type: 'diet',            ...d.data()})); refresh(); }));
+            unsubscribers.push(onSnapshot(q('workouts'),       s => { workoutLogs      = s.docs.map(d => ({id: d.id, type: 'workout_session', ...d.data()})); refresh(); }));
+            unsubscribers.push(onSnapshot(q('workout_logs'),   s => { legacyLogs       = s.docs.map(d => ({id: d.id, type: d.data().type ?? 'workout_session', ...d.data()})); refresh(); }));
+            unsubscribers.push(onSnapshot(q('sleep_logs'),     s => { sleepLogs        = s.docs.map(d => ({id: d.id, type: 'sleep',         ...d.data()})); refresh(); }));
+            unsubscribers.push(onSnapshot(q('weight_logs'),    s => { weightLogs       = s.docs.map(d => ({id: d.id, type: 'weight',        ...d.data()})); refresh(); }));
+            unsubscribers.push(onSnapshot(q('workout_checks'), s => { workoutCheckLogs = s.docs.map(d => ({id: d.id, type: 'workout_check', ...d.data()})); refresh(); }));
+            unsubscribers.push(onSnapshot(q('meal_logs'),      s => { mealLogs         = s.docs.map(d => ({id: d.id,                        ...d.data()})); refresh(); }));
+            unsubscribers.push(onSnapshot(q('snack_logs'),     s => { snackLogs        = s.docs.map(d => ({id: d.id, type: 'snack',         ...d.data()})); refresh(); }));
         }
 
         window.saveMealLog = async (mealName, followed, notes = '') => {
