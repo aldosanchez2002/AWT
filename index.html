@@ -108,6 +108,12 @@
                                 <td class="py-2 text-right whitespace-nowrap">36g</td>
                             </tr>
                             <tr>
+                                <td class="py-2 font-medium text-slate-800 whitespace-nowrap pr-2">Latte <span class="text-xs font-normal text-slate-400">(non-lift days)</span></td>
+                                <td class="py-2 pr-2">Vanilla latte · 1 cup 1% milk</td>
+                                <td class="py-2 text-right whitespace-nowrap pr-2">107</td>
+                                <td class="py-2 text-right whitespace-nowrap">8g</td>
+                            </tr>
+                            <tr>
                                 <td class="py-2 font-medium text-slate-800 whitespace-nowrap pr-2" rowspan="4">Snacks (×2)</td>
                                 <td class="py-2 pr-2">Carrots</td>
                                 <td class="py-2 text-right whitespace-nowrap pr-2">25</td>
@@ -398,6 +404,21 @@
                         </div>`);
                 }
             });
+
+            // ── Latte — non-lift days only, daytime ──
+            if (!LIFT_DAYS.has(now.getDay())) {
+                const latteLog = currentMealLogs.find(l => l.date === dateStr && l.meal === 'Latte');
+                if (latteLog) {
+                    done.push(completedItem('Vanilla Latte', '1 cup 1% milk · 107 cal', true));
+                } else {
+                    active.push(`
+                        <div class="p-3 bg-white rounded-xl border border-slate-200 shadow-sm">
+                            <p class="text-sm font-semibold text-slate-800">Vanilla Latte</p>
+                            <p class="text-xs text-slate-400 mb-2">1 cup 1% milk · 107 cal · 8g protein</p>
+                            <button onclick="saveLatteLog()" class="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold rounded-lg transition-colors">Logged it</button>
+                        </div>`);
+                }
+            }
 
             // ── Meals — always interactive; lighter styling before window opens ──
             MEALS.forEach(m => {
@@ -742,6 +763,17 @@
             await saveMealLog(mealName, false, '');
         };
 
+        window.saveLatteLog = async () => {
+            if (!currentUser) return;
+            const now = new Date();
+            const dateStr = `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`;
+            const docId   = `${currentUser.uid}_${dateStr}_Latte`;
+            try {
+                await setDoc(doc(db, 'meal_logs', docId), { meal: 'Latte', date: dateStr, followed: true, notes: '', userId: currentUser.uid, timestamp: serverTimestamp() });
+                showToast('Latte logged!');
+            } catch(e) { showToast('DB Error: ' + e.message); }
+        };
+
         window.saveSnackLog = async (slot, food) => {
             if (!currentUser) return;
             const now = new Date();
@@ -908,6 +940,12 @@
                 const sl = currentSnackLogs.find(l => l.date === dateStr && l.slot === slot);
                 if (sl) addRow(`Snack ${slot}`, sl.food, true);
             });
+
+            // Latte (non-lift days only)
+            if (!LIFT_DAYS.has(dow)) {
+                const latteLog = currentMealLogs.find(l => l.date === dateStr && l.meal === 'Latte');
+                if (latteLog) addRow('Vanilla Latte', '1 cup 1% milk · 107 cal', true);
+            }
 
             // Workout
             if (dow !== 2) {
