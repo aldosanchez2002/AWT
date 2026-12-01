@@ -139,7 +139,7 @@
                 <h2 class="text-lg font-semibold text-slate-800 mb-4">Workout Schedule</h2>
                 <div class="space-y-3">
                     <div class="bg-indigo-50 border border-indigo-100 rounded-lg p-3">
-                        <p class="text-xs font-bold text-indigo-700 uppercase tracking-wider mb-2">Mon · Wed · Fri — Lift + Walk</p>
+                        <p class="text-xs font-bold text-indigo-700 uppercase tracking-wider mb-2">Sun · Mon · Wed · Fri — Lift + Walk</p>
                         <ul class="text-xs text-slate-700 space-y-1">
                             <li>• 3×12 Squats (50 lb — add 5–10 lb when reps feel easy)</li>
                             <li>• 3×10 Pushups (add reps each week)</li>
@@ -270,7 +270,7 @@
             { name: 'After-dinner shake', what: 'Protein shake (low sugar)',                        cal: '~150', protein: '~25g', start: 21, end: 24 }
         ];
 
-        const LIFT_DAYS = new Set([1, 3, 5]); // Mon Wed Fri
+        const LIFT_DAYS = new Set([0, 1, 3, 5]); // Sun Mon Wed Fri
 
         let currentCalendarDate = new Date();
         let currentLogs = [];
