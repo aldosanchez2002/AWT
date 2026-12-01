@@ -214,7 +214,7 @@
     <script type="module">
         import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, collection, addDoc, doc, setDoc, onSnapshot, serverTimestamp, query, where } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, collection, addDoc, doc, setDoc, onSnapshot, serverTimestamp, query, where, getDocs, deleteDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         const userFirebaseConfig = {
             apiKey: "AIzaSyD2tz4O41nHGlWii8tJJk9mDnwlWz7s4WI",
@@ -630,9 +630,32 @@
         // ── Realtime listeners ─────────────────────────────────────
         let unsubscribers = [];
 
+        async function cleanupOldLogs(uid) {
+            const cutoff = new Date();
+            cutoff.setDate(cutoff.getDate() - 2);
+            cutoff.setHours(0, 0, 0, 0);
+            const cols = ['sleep_logs','weight_logs','diet_breaks','workouts','workout_logs','meal_logs','snack_logs','workout_checks'];
+            for (const col of cols) {
+                const snap = await getDocs(query(collection(db, col), where('userId', '==', uid)));
+                for (const d of snap.docs) {
+                    const data = d.data();
+                    let docDate;
+                    if (data.timestamp?.toDate) {
+                        docDate = data.timestamp.toDate();
+                    } else if (data.date) {
+                        const [y, m, day] = data.date.split('-').map(Number);
+                        docDate = new Date(y, m - 1, day);
+                    } else continue;
+                    if (docDate < cutoff) await deleteDoc(doc(db, col, d.id));
+                }
+            }
+        }
+
         function setupRealtimeLogs() {
             unsubscribers.forEach(fn => fn());
             unsubscribers = [];
+
+            cleanupOldLogs(currentUser.uid);
 
             let dietLogs = [], workoutLogs = [], legacyLogs = [], sleepLogs = [], weightLogs = [], workoutCheckLogs = [], mealLogs = [], snackLogs = [];
             const refresh = () => {
