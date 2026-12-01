@@ -350,7 +350,8 @@
             // ── Sleep — always actionable until logged ──
             const sleepLogged = currentLogs.find(l => l.type === 'sleep' && getLogDate(l.timestamp) >= todayStart);
             if (sleepLogged) {
-                done.push(completedItem('Sleep', `${sleepLogged.hours} hrs`, true));
+                const sleepOk = sleepLogged.hours >= 7;
+                done.push(completedItem('Sleep', `${sleepLogged.hours} hrs${sleepOk ? '' : ' ⚠ under 7h'}`, sleepOk));
             } else {
                 active.push(`
                     <div class="flex items-center gap-3 p-3 bg-white rounded-xl border border-slate-200 shadow-sm">
@@ -777,7 +778,7 @@
                 if (d.getFullYear() !== year || d.getMonth() !== month) return;
                 const day = d.getDate();
                 if (log.type === 'diet')   { daysData[day].dietBreak = true; }
-                if (log.type === 'sleep'  && !daysData[day].hasSleep)  { daysData[day].done++; daysData[day].hasSleep  = true; }
+                if (log.type === 'sleep'  && !daysData[day].hasSleep)  { if (log.hours >= 7) daysData[day].done++; daysData[day].hasSleep  = true; }
                 if (log.type === 'weight' && !daysData[day].hasWeight) { daysData[day].done++; daysData[day].hasWeight = true; }
             });
 
@@ -890,7 +891,7 @@
 
             // Sleep
             const sleepLog = currentLogs.find(l => l.type === 'sleep' && inDay(l));
-            if (sleepLog) addRow('Sleep', `${sleepLog.hours} hrs`, true);
+            if (sleepLog) addRow('Sleep', `${sleepLog.hours} hrs${sleepLog.hours >= 7 ? '' : ' ⚠ under 7h'}`, sleepLog.hours >= 7);
 
             // Weight
             const weightLog = currentLogs.find(l => l.type === 'weight' && inDay(l));
