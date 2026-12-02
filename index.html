@@ -1136,7 +1136,8 @@
             isSavingSleep = true;
             try {
                 await addDoc(collection(db, 'sleep_logs'), { hours, userId: currentUser.uid, timestamp: serverTimestamp() });
-                document.getElementById('sleepInput').value = '';
+                const sleepEl = document.getElementById('sleepInput');
+                if (sleepEl) sleepEl.value = '';
                 showToast("Sleep logged!");
             } catch(e) { showToast("DB Error: " + e.message); }
             finally { isSavingSleep = false; }
