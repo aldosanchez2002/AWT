@@ -52,6 +52,9 @@
             <!-- Date/time header -->
             <div id="today-header" class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm"></div>
 
+            <!-- Daily stats bar -->
+            <div id="today-stats"></div>
+
             <!-- Up Next -->
             <section id="upnext-section">
                 <h2 class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2 px-1">Up Next</h2>
@@ -188,6 +191,9 @@
         <!-- PROGRESS TAB -->
         <div id="tab-progress" class="space-y-6 hidden">
 
+            <!-- Weekly summary -->
+            <div id="weekly-summary"></div>
+
             <!-- Calendar with scores -->
             <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
                 <div class="flex justify-between items-center mb-4">
@@ -315,7 +321,10 @@
             { name: 'Greek Yogurt', cal: 110, protein: 11 },
         ];
         // includes removed options so historical logs still show calories
-        const SNACK_CAL_ALL = { ...Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s.cal])), '1 Oreo': 53 };
+        const SNACK_CAL_ALL     = { ...Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s.cal])),     '1 Oreo': 53 };
+        const SNACK_PROTEIN_ALL = { ...Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s.protein])), '1 Oreo': 0  };
+        const MEAL_PROTEINS  = { 'Breakfast': 45, 'Lunch': 50, 'Dinner': 42 };
+        const DRINK_PROTEINS = { shake: 36, latte: 8, skip: 0 };
         let offPlanPendingMeal = null;
 
         const getLogDate = (ts) => {
@@ -360,6 +369,129 @@
                 <p class="text-xs font-medium ${vc}">${value}</p>
                 ${editBtn}
             </div>`;
+        }
+
+        function renderTodayStats(dateStr, tdee) {
+            const el = document.getElementById('today-stats');
+            if (!el) return;
+            // Calories
+            let calsIn = 0;
+            currentMealLogs.filter(ml => ml.date === dateStr).forEach(ml => {
+                if (ml.meal === 'After-dinner shake') {
+                    const choice = ml.choice ?? (ml.followed ? 'shake' : 'skip');
+                    calsIn += DRINK_CALS[choice] ?? 0;
+                } else {
+                    calsIn += ml.followed ? (MEAL_CALS[ml.meal] ?? 0) : (ml.cal ?? MEAL_CALS[ml.meal] ?? 0);
+                }
+            });
+            currentSnackLogs.filter(sl => sl.date === dateStr).forEach(sl => { calsIn += SNACK_CAL_ALL[sl.food] ?? 0; });
+            currentExtraCals.filter(e => e.date === dateStr).forEach(e => { calsIn += e.calories || 0; });
+            // Protein
+            let proteinIn = 0;
+            currentMealLogs.filter(ml => ml.date === dateStr).forEach(ml => {
+                if (ml.meal === 'After-dinner shake') {
+                    const choice = ml.choice ?? (ml.followed ? 'shake' : 'skip');
+                    proteinIn += DRINK_PROTEINS[choice] ?? 0;
+                } else if (ml.followed) {
+                    proteinIn += MEAL_PROTEINS[ml.meal] ?? 0;
+                }
+            });
+            currentSnackLogs.filter(sl => sl.date === dateStr).forEach(sl => { proteinIn += SNACK_PROTEIN_ALL[sl.food] ?? 0; });
+            const proteinTarget = 180;
+            if (calsIn === 0 && proteinIn === 0) { el.innerHTML = ''; return; }
+            const net      = calsIn - tdee;
+            const netLabel = (net > 0 ? '+' : '') + net;
+            const calColor = net <= 0 ? 'text-emerald-600' : 'text-rose-500';
+            const calBar   = net <= 0 ? 'bg-emerald-400' : 'bg-rose-400';
+            const calPct   = Math.min(100, Math.round(calsIn / tdee * 100));
+            const proColor = proteinIn >= proteinTarget ? 'text-emerald-600' : 'text-amber-500';
+            const proBar   = proteinIn >= proteinTarget ? 'bg-emerald-400' : 'bg-amber-400';
+            const proPct   = Math.min(100, Math.round(proteinIn / proteinTarget * 100));
+            el.innerHTML = `
+                <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="text-slate-500 font-medium">Calories <span class="font-bold text-slate-700">${calsIn}</span> / ${tdee}</span>
+                            <span class="font-semibold ${calColor}">${netLabel} cal</span>
+                        </div>
+                        <div class="w-full bg-slate-100 rounded-full h-2"><div class="${calBar} h-2 rounded-full transition-all" style="width:${calPct}%"></div></div>
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="text-slate-500 font-medium">Protein <span class="font-bold text-slate-700">${proteinIn}g</span> / ~${proteinTarget}g</span>
+                            <span class="font-semibold ${proColor}">${proteinIn >= proteinTarget ? 'Goal met!' : `${proteinTarget - proteinIn}g to go`}</span>
+                        </div>
+                        <div class="w-full bg-slate-100 rounded-full h-2"><div class="${proBar} h-2 rounded-full transition-all" style="width:${proPct}%"></div></div>
+                    </div>
+                </div>`;
+        }
+
+        function renderWeeklySummary() {
+            const el = document.getElementById('weekly-summary');
+            if (!el) return;
+            const now   = new Date();
+            const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            // Week: Sun–Sat containing today
+            const weekStart = new Date(today); weekStart.setDate(today.getDate() - today.getDay());
+            const days = Array.from({length: 7}, (_, i) => { const d = new Date(weekStart); d.setDate(weekStart.getDate() + i); return d; });
+            const fmt  = d => `${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}`;
+            const weekDates = new Set(days.map(fmt));
+            // Meal adherence
+            let mealsOnPlan = 0, mealsLogged = 0;
+            currentMealLogs.filter(ml => weekDates.has(ml.date) && ml.meal !== 'After-dinner shake').forEach(ml => { mealsLogged++; if (ml.followed) mealsOnPlan++; });
+            // Avg deficit
+            const MEAL_CALS_W  = { 'Breakfast': 680, 'Lunch': 550, 'Dinner': 525 };
+            const DRINK_CALS_W = { shake: 300, latte: 107, skip: 0 };
+            const dailyNets = [];
+            days.forEach(d => {
+                const ds = fmt(d);
+                if (d > today) return;
+                let cal = 0;
+                currentMealLogs.filter(ml => ml.date === ds).forEach(ml => {
+                    if (ml.meal === 'After-dinner shake') { const c = ml.choice ?? (ml.followed ? 'shake' : 'skip'); cal += DRINK_CALS_W[c] ?? 0; }
+                    else cal += ml.followed ? (MEAL_CALS_W[ml.meal] ?? 0) : (ml.cal ?? MEAL_CALS_W[ml.meal] ?? 0);
+                });
+                currentSnackLogs.filter(sl => sl.date === ds).forEach(sl => { cal += SNACK_CAL_ALL[sl.food] ?? 0; });
+                currentExtraCals.filter(e => e.date === ds).forEach(e => { cal += e.calories || 0; });
+                if (cal === 0) return;
+                const dow  = d.getDay();
+                const tdee = LIFT_DAYS.has(dow) ? 2900 : dow === 2 ? 2500 : 2750;
+                dailyNets.push(cal - tdee);
+            });
+            const avgNet = dailyNets.length ? Math.round(dailyNets.reduce((a,b)=>a+b,0)/dailyNets.length) : null;
+            // Workouts
+            const wLogs = currentLogs.filter(l => l.type === 'workout_session' && weekDates.has(l.date));
+            const liftDays = wLogs.filter(w => w.workoutType === 'lift_walk').length;
+            const walkDays = wLogs.filter(w => w.workoutType === 'walk').length;
+            const restDays = wLogs.filter(w => w.workoutType === 'rest').length;
+            // Sleep
+            const sleepLogs = currentLogs.filter(l => l.type === 'sleep' && weekDates.has(fmt(getLogDate(l.timestamp))));
+            const avgSleep = sleepLogs.length ? (sleepLogs.reduce((s,l)=>s+l.hours,0)/sleepLogs.length).toFixed(1) : null;
+            if (mealsLogged === 0 && wLogs.length === 0 && !avgSleep) { el.innerHTML = ''; return; }
+            const netColor = avgNet == null ? 'text-slate-400' : avgNet <= 0 ? 'text-emerald-600' : 'text-rose-500';
+            const netLabel = avgNet == null ? '—' : (avgNet > 0 ? '+' : '') + avgNet + ' cal';
+            const tile = (label, val, sub) => `
+                <div class="bg-slate-50 rounded-xl p-3 border border-slate-100 flex flex-col">
+                    <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider leading-tight">${label}</span>
+                    <span class="text-lg font-black text-slate-800 mt-0.5">${val}</span>
+                    ${sub ? `<span class="text-[10px] text-slate-400 mt-0.5">${sub}</span>` : ''}
+                </div>`;
+            const weekLabel = `${days[0].toLocaleDateString('en-US',{month:'short',day:'numeric'})} – ${days[6].toLocaleDateString('en-US',{month:'short',day:'numeric'})}`;
+            el.innerHTML = `
+                <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                    <h2 class="text-lg font-semibold text-slate-800 mb-1">This Week</h2>
+                    <p class="text-xs text-slate-400 mb-4">${weekLabel}</p>
+                    <div class="grid grid-cols-2 gap-2 mb-2">
+                        ${tile('Meals on plan', mealsLogged ? `${mealsOnPlan}/${mealsLogged}` : '—', mealsLogged ? `${Math.round(mealsOnPlan/mealsLogged*100)}% adherence` : 'nothing logged')}
+                        <div class="bg-slate-50 rounded-xl p-3 border border-slate-100 flex flex-col">
+                            <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider leading-tight">Avg deficit</span>
+                            <span class="text-lg font-black ${netColor} mt-0.5">${netLabel}</span>
+                            <span class="text-[10px] text-slate-400 mt-0.5">${dailyNets.length} days tracked</span>
+                        </div>
+                        ${tile('Workouts', wLogs.length ? `${liftDays}L · ${walkDays}W · ${restDays}R` : '—', wLogs.length ? 'lift · walk · rest' : 'nothing logged')}
+                        ${tile('Avg sleep', avgSleep ? `${avgSleep} hrs` : '—', avgSleep ? `${sleepLogs.length} nights` : 'nothing logged')}
+                    </div>
+                </section>`;
         }
 
         function renderLiftForm() {
@@ -614,6 +746,10 @@
             if (prevOffPlanCal && document.getElementById('offPlanCal'))     document.getElementById('offPlanCal').value      = prevOffPlanCal;
             if (prevExtraNote && document.getElementById('extraCalNote'))   document.getElementById('extraCalNote').value   = prevExtraNote;
             if (prevExtraAmt  && document.getElementById('extraCalAmount')) document.getElementById('extraCalAmount').value = prevExtraAmt;
+
+            const todayDow  = now.getDay();
+            const todayTdee = LIFT_DAYS.has(todayDow) ? 2900 : todayDow === 2 ? 2500 : 2750;
+            renderTodayStats(dateStr, todayTdee);
         }
 
         // ── App init ───────────────────────────────────────────────
@@ -840,6 +976,7 @@
                 renderCalendar(currentLogs);
                 updateMonthlySummary(currentLogs);
                 renderWeightChart(currentLogs);
+                renderWeeklySummary();
                 renderTodayTab();
 
                 const list = document.getElementById('historyList');
