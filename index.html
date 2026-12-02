@@ -978,6 +978,11 @@
             const monName = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][month];
             document.getElementById('dayModalTitle').textContent = `${dowName}, ${monName} ${day}`;
 
+            const MEAL_CALS_M  = { 'Breakfast': 680, 'Lunch': 550, 'Dinner': 525 };
+            const DRINK_CALS_M = { shake: 300, latte: 107, skip: 0 };
+            const SNACK_CAL_M  = Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s.cal]));
+            const tdee         = LIFT_DAYS.has(dow) ? 2900 : dow === 2 ? 2500 : 2750;
+
             const rows = [];
             const dayStart = new Date(year, month, day).getTime();
             const dayEnd   = dayStart + 86400000;
@@ -1013,17 +1018,23 @@
                 const ml = currentMealLogs.find(l => l.date === dateStr && l.meal === m.name);
                 if (!ml) return;
                 if (m.name === 'After-dinner shake') {
-                    const label = ml.choice === 'shake' ? 'Protein Shake' : ml.choice === 'latte' ? 'Vanilla Latte' : 'Skipped';
-                    addRow('Evening Drink', label, ml.choice !== 'skip');
+                    const drinkCal = DRINK_CALS_M[ml.choice] ?? 0;
+                    const drinkLabel = ml.choice === 'shake' ? 'Protein Shake' : ml.choice === 'latte' ? 'Vanilla Latte' : 'Skipped';
+                    const drinkVal = drinkCal > 0 ? `${drinkLabel} · ${drinkCal} cal` : drinkLabel;
+                    addRow('Evening Drink', drinkVal, ml.choice !== 'skip');
                 } else {
-                    addRow(m.name, ml.followed ? 'On plan' : 'Off plan', ml.followed);
+                    const mCal = MEAL_CALS_M[m.name] ?? 0;
+                    const mStatus = ml.followed ? 'On plan' : 'Off plan';
+                    addRow(m.name, `${mStatus} · ${mCal} cal`, ml.followed);
                 }
             });
 
             // Snacks
             [1, 2].forEach(slot => {
                 const sl = currentSnackLogs.find(l => l.date === dateStr && l.slot === slot);
-                if (sl) addRow(`Snack ${slot}`, sl.food, true);
+                if (!sl) return;
+                const sCal = SNACK_CAL_M[sl.food] ?? 0;
+                addRow(`Snack ${slot}`, sCal > 0 ? `${sl.food} · ${sCal} cal` : sl.food, true);
             });
 
             // Extra (unplanned) calories
@@ -1054,11 +1065,6 @@
             }
 
             // ── Calorie summary ──
-            const MEAL_CALS_M  = { 'Breakfast': 680, 'Lunch': 550, 'Dinner': 525 };
-            const DRINK_CALS_M = { shake: 300, latte: 107, skip: 0 };
-            const SNACK_CAL_M  = Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s.cal]));
-            const tdee         = LIFT_DAYS.has(dow) ? 2900 : dow === 2 ? 2500 : 2750;
-
             let calsIn = 0;
             currentMealLogs.filter(ml => ml.date === dateStr).forEach(ml => {
                 calsIn += ml.meal === 'After-dinner shake'
