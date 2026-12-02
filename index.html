@@ -1120,7 +1120,7 @@
                     const drinkCal = DRINK_CALS_M[choice] ?? 0;
                     const drinkLabel = choice === 'shake' ? 'Protein Shake' : choice === 'latte' ? 'Vanilla Latte' : 'Skipped';
                     const drinkVal = drinkCal > 0 ? `${drinkLabel} · ${drinkCal} cal` : drinkLabel;
-                    addRow('Evening Drink', drinkVal, choice !== 'skip');
+                    addRow('Evening Drink', drinkVal, true);
                 } else {
                     const mCal = MEAL_CALS_M[m.name] ?? 0;
                     const mStatus = ml.followed ? 'On plan' : 'Off plan';
@@ -1148,7 +1148,7 @@
             const wLog = currentLogs.find(l => l.type === 'workout_session' && l.date === dateStr);
             if (wLog) {
                 const wtLabels = { lift_walk: 'Lift + Walk', walk: 'Walk', rest: 'Rest' };
-                addRow('Workout', wtLabels[wLog.workoutType] ?? wLog.workoutType, wLog.workoutType !== 'rest');
+                addRow('Workout', wtLabels[wLog.workoutType] ?? wLog.workoutType, true);
                 if (wLog.exercises) {
                     wLog.exercises.forEach(ex => {
                         let detail;
