@@ -392,7 +392,8 @@
             [1, 2].forEach(slot => {
                 const snackLog = currentSnackLogs.find(l => l.date === dateStr && l.slot === slot);
                 if (snackLog) {
-                    done.push(completedItem(`Snack ${slot}`, snackLog.food, true));
+                    const sCal = snackLog.cal ?? SNACK_OPTIONS.find(s => s.name === snackLog.food)?.cal;
+                    done.push(completedItem(`Snack ${slot}`, sCal != null ? `${snackLog.food} · ${sCal} cal` : snackLog.food, true));
                 } else {
                     const btns = SNACK_OPTIONS.map(s =>
                         `<button onclick="saveSnackLog(${slot},'${s.name}')" class="px-2.5 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors whitespace-nowrap">${s.name}</button>`
@@ -831,7 +832,8 @@
             const dateStr = `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`;
             const docId   = `${currentUser.uid}_${dateStr}_snack${slot}`;
             try {
-                await setDoc(doc(db, 'snack_logs', docId), { slot, food, date: dateStr, userId: currentUser.uid, timestamp: serverTimestamp() });
+                const snackCal = SNACK_OPTIONS.find(s => s.name === food)?.cal ?? 0;
+                await setDoc(doc(db, 'snack_logs', docId), { slot, food, cal: snackCal, date: dateStr, userId: currentUser.uid, timestamp: serverTimestamp() });
                 showToast(`Snack ${slot} logged!`);
             } catch(e) { showToast('DB Error: ' + e.message); }
         };
@@ -980,7 +982,7 @@
 
             const MEAL_CALS_M  = { 'Breakfast': 680, 'Lunch': 550, 'Dinner': 525 };
             const DRINK_CALS_M = { shake: 300, latte: 107, skip: 0 };
-            const SNACK_CAL_M  = Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s.cal]));
+            const SNACK_CAL_M  = { ...Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s.cal])), '1 Oreo': 53 };
             const tdee         = LIFT_DAYS.has(dow) ? 2900 : dow === 2 ? 2500 : 2750;
 
             const rows = [];
@@ -1033,8 +1035,8 @@
             [1, 2].forEach(slot => {
                 const sl = currentSnackLogs.find(l => l.date === dateStr && l.slot === slot);
                 if (!sl) return;
-                const sCal = SNACK_CAL_M[sl.food] ?? 0;
-                addRow(`Snack ${slot}`, sCal > 0 ? `${sl.food} · ${sCal} cal` : sl.food, true);
+                const sCal = sl.cal ?? SNACK_CAL_M[sl.food] ?? null;
+                addRow(`Snack ${slot}`, sCal != null ? `${sl.food} · ${sCal} cal` : sl.food, true);
             });
 
             // Extra (unplanned) calories
