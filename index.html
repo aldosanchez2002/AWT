@@ -470,7 +470,8 @@
                 if (m.name === 'After-dinner shake') return; // handled separately below
                 const mealLog = currentMealLogs.find(l => l.date === dateStr && l.meal === m.name);
                 if (mealLog) {
-                    const val = mealLog.followed ? `On plan · ${m.cal} cal` : (mealLog.notes ? `Off plan · ${mealLog.notes}` : 'Off plan');
+                    const offCalStr = mealLog.cal != null ? ` · ${mealLog.cal} cal` : '';
+                    const val = mealLog.followed ? `On plan · ${m.cal} cal` : `Off plan${mealLog.notes ? ' · ' + mealLog.notes : ''}${offCalStr}`;
                     done.push(completedItem(m.name, val, mealLog.followed, `undoLog('meal_logs','${mealLog.id}')`));
                 } else if (offPlanPendingMeal === m.name) {
                     active.push(`
@@ -479,6 +480,11 @@
                             <p class="text-xs text-slate-500 mb-2">What did you have instead? <span class="text-slate-400">(optional)</span></p>
                             <input type="text" id="offPlanInput" placeholder="e.g. Pizza, burger…"
                                 class="w-full p-2 border border-slate-300 rounded-lg bg-white text-sm mb-2 focus:outline-none focus:ring-2 focus:ring-orange-300">
+                            <div class="flex items-center gap-2 mb-2">
+                                <label class="text-xs text-slate-500 shrink-0">Est. calories</label>
+                                <input type="number" id="offPlanCal" value="1500" min="0"
+                                    class="flex-1 p-2 border border-slate-300 rounded-lg bg-white text-sm text-center focus:outline-none focus:ring-2 focus:ring-orange-300">
+                            </div>
                             <div class="flex gap-2">
                                 <button onclick="saveOffPlanMeal('${m.name}')" class="flex-1 py-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold rounded-lg transition-colors">Save</button>
                                 <button onclick="skipOffPlanNote('${m.name}')" class="flex-1 py-1.5 border border-slate-200 text-slate-500 text-xs font-semibold rounded-lg hover:bg-slate-100 transition-colors">Skip note</button>
@@ -590,6 +596,7 @@
             const prevSleep      = document.getElementById('sleepInput')?.value;
             const prevWeight     = document.getElementById('weightInput')?.value;
             const prevOffPlan    = document.getElementById('offPlanInput')?.value;
+            const prevOffPlanCal = document.getElementById('offPlanCal')?.value;
             const prevExtraNote  = document.getElementById('extraCalNote')?.value;
             const prevExtraAmt   = document.getElementById('extraCalAmount')?.value;
 
@@ -603,7 +610,8 @@
 
             if (prevSleep     && document.getElementById('sleepInput'))     document.getElementById('sleepInput').value     = prevSleep;
             if (prevWeight    && document.getElementById('weightInput'))    document.getElementById('weightInput').value    = prevWeight;
-            if (prevOffPlan   && document.getElementById('offPlanInput'))   document.getElementById('offPlanInput').value   = prevOffPlan;
+            if (prevOffPlan    && document.getElementById('offPlanInput'))   document.getElementById('offPlanInput').value    = prevOffPlan;
+            if (prevOffPlanCal && document.getElementById('offPlanCal'))     document.getElementById('offPlanCal').value      = prevOffPlanCal;
             if (prevExtraNote && document.getElementById('extraCalNote'))   document.getElementById('extraCalNote').value   = prevExtraNote;
             if (prevExtraAmt  && document.getElementById('extraCalAmount')) document.getElementById('extraCalAmount').value = prevExtraAmt;
         }
@@ -873,13 +881,15 @@
             unsubscribers.push(onSnapshot(q('extra_cal_logs'), s => { extraCalLogs     = s.docs.map(d => ({id: d.id, type: 'extra_cal',     ...d.data()})); refresh(); }));
         }
 
-        window.saveMealLog = async (mealName, followed, notes = '') => {
+        window.saveMealLog = async (mealName, followed, notes = '', cal = null) => {
             if (!currentUser) return;
             const now = new Date();
             const dateStr = `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`;
             const docId   = `${currentUser.uid}_${dateStr}_${mealName.replace(/\s+/g,'_')}`;
+            const data    = { meal: mealName, date: dateStr, followed, notes, userId: currentUser.uid, timestamp: serverTimestamp() };
+            if (cal != null) data.cal = cal;
             try {
-                await setDoc(doc(db, 'meal_logs', docId), { meal: mealName, date: dateStr, followed, notes, userId: currentUser.uid, timestamp: serverTimestamp() });
+                await setDoc(doc(db, 'meal_logs', docId), data);
             } catch(e) { showToast('DB Error: ' + e.message); }
         };
 
@@ -887,13 +897,14 @@
 
         window.saveOffPlanMeal = async (mealName) => {
             const notes = document.getElementById('offPlanInput')?.value.trim() ?? '';
+            const cal   = parseInt(document.getElementById('offPlanCal')?.value) || 1500;
             offPlanPendingMeal = null;
-            await saveMealLog(mealName, false, notes);
+            await saveMealLog(mealName, false, notes, cal);
         };
 
         window.skipOffPlanNote = async (mealName) => {
             offPlanPendingMeal = null;
-            await saveMealLog(mealName, false, '');
+            await saveMealLog(mealName, false, '', 1500);
         };
 
         window.saveExtraCals = async () => {
@@ -969,7 +980,7 @@
                 const [y, m2, d2] = ml.date.split('-').map(Number);
                 if (y !== year || m2 - 1 !== month) return;
                 const choice = ml.meal === 'After-dinner shake' ? (ml.choice ?? (ml.followed ? 'shake' : 'skip')) : null;
-                const cal = choice !== null ? (DRINK_CALS[choice] ?? 0) : (MEAL_CALS[ml.meal] ?? 0);
+                const cal = choice !== null ? (DRINK_CALS[choice] ?? 0) : (ml.followed ? (MEAL_CALS[ml.meal] ?? 0) : (ml.cal ?? MEAL_CALS[ml.meal] ?? 0));
                 daysData[d2].calsIn += cal;
                 daysData[d2].hasLog = true;
             });
@@ -1168,7 +1179,7 @@
                     const choice = ml.choice ?? (ml.followed ? 'shake' : 'skip');
                     calsIn += DRINK_CALS_M[choice] ?? 0;
                 } else {
-                    calsIn += MEAL_CALS_M[ml.meal] ?? 0;
+                    calsIn += ml.followed ? (MEAL_CALS_M[ml.meal] ?? 0) : (ml.cal ?? MEAL_CALS_M[ml.meal] ?? 0);
                 }
             });
             currentSnackLogs.filter(sl => sl.date === dateStr).forEach(sl => { calsIn += SNACK_CAL_M[sl.food] ?? 0; });
