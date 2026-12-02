@@ -1140,22 +1140,6 @@
                 daysData[d2].hasLog = true;
             });
 
-            // For TODAY: project unlogged future meals using plan calories
-            const todayD = now.getDate();
-            if (now.getFullYear() === year && now.getMonth() === month) {
-                const todayHour = now.getHours();
-                MEALS.forEach(m => {
-                    const alreadyLogged = currentMealLogs.some(ml => {
-                        const [,, d2] = (ml.date || '').split('-').map(Number);
-                        return d2 === todayD && ml.meal === m.name;
-                    });
-                    if (!alreadyLogged && todayHour < m.end) {
-                        const cal = m.name === 'After-dinner shake' ? 300 : (MEAL_CALS[m.name] ?? 0);
-                        daysData[todayD].calsIn += cal;
-                        daysData[todayD].hasLog = true;
-                    }
-                });
-            }
 
             const cells = [];
             for (let i = 0; i < new Date(year, month, 1).getDay(); i++) cells.push('<div></div>');
