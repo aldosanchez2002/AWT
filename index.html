@@ -72,69 +72,75 @@
             <!-- Diet Plan -->
             <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
                 <h2 class="text-lg font-semibold text-slate-800 mb-4">Diet Plan</h2>
-                <div class="overflow-x-auto">
-                    <table class="w-full text-xs text-slate-600">
-                        <thead>
-                            <tr class="text-left border-b border-slate-200">
-                                <th class="pb-2 font-semibold text-slate-700 pr-2">Meal</th>
-                                <th class="pb-2 font-semibold text-slate-700 pr-2">What to eat</th>
-                                <th class="pb-2 font-semibold text-slate-700 text-right whitespace-nowrap pr-2">Cal</th>
-                                <th class="pb-2 font-semibold text-slate-700 text-right whitespace-nowrap">Protein</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-slate-50">
-                            <tr>
-                                <td class="py-2 font-medium text-slate-800 whitespace-nowrap pr-2">Breakfast</td>
-                                <td class="py-2 pr-2">3–4 eggs, 2 oz smoked salmon, 1 fruit, 1 cup roast veg (carrots, potatoes, etc.)<br><span class="text-slate-400">swap: 2 sausage links instead of salmon</span></td>
-                                <td class="py-2 text-right whitespace-nowrap pr-2">~680</td>
-                                <td class="py-2 text-right whitespace-nowrap">~45g</td>
-                            </tr>
-                            <tr>
-                                <td class="py-2 font-medium text-slate-800 whitespace-nowrap pr-2">Lunch</td>
-                                <td class="py-2 pr-2">Big salad + 6–8 oz protein (fish, chicken…)</td>
-                                <td class="py-2 text-right whitespace-nowrap pr-2">~550</td>
-                                <td class="py-2 text-right whitespace-nowrap">~50g</td>
-                            </tr>
-                            <tr>
-                                <td class="py-2 font-medium text-slate-800 whitespace-nowrap pr-2">Dinner</td>
-                                <td class="py-2 pr-2">1 cup white rice, ½ chicken breast, ½ cup broccoli</td>
-                                <td class="py-2 text-right whitespace-nowrap pr-2">~525</td>
-                                <td class="py-2 text-right whitespace-nowrap">~42g</td>
-                            </tr>
-                            <tr>
-                                <td class="py-2 font-medium text-slate-800 whitespace-nowrap pr-2" rowspan="2">Evening Drink</td>
-                                <td class="py-2 pr-2">Protein Shake · 1.5 cups 2% milk + 1 scoop ON</td>
-                                <td class="py-2 text-right whitespace-nowrap pr-2">300</td>
-                                <td class="py-2 text-right whitespace-nowrap">36g</td>
-                            </tr>
-                            <tr>
-                                <td class="py-2 pr-2">Vanilla Latte · 1 cup 1% milk</td>
-                                <td class="py-2 text-right whitespace-nowrap pr-2">107</td>
-                                <td class="py-2 text-right whitespace-nowrap">8g</td>
-                            </tr>
-                            <tr>
-                                <td class="py-2 font-medium text-slate-800 whitespace-nowrap pr-2" rowspan="4">Snacks (×2)</td>
-                                <td class="py-2 pr-2">Carrots</td>
-                                <td class="py-2 text-right whitespace-nowrap pr-2">25</td>
-                                <td class="py-2 text-right whitespace-nowrap">1g</td>
-                            </tr>
-                            <tr>
-                                <td class="py-2 pr-2">Cheese Stick</td>
-                                <td class="py-2 text-right whitespace-nowrap pr-2">80</td>
-                                <td class="py-2 text-right whitespace-nowrap">7g</td>
-                            </tr>
-                            <tr>
-                                <td class="py-2 pr-2">Greek Yogurt</td>
-                                <td class="py-2 text-right whitespace-nowrap pr-2">110</td>
-                                <td class="py-2 text-right whitespace-nowrap">11g</td>
-                            </tr>
-                            <tr class="border-t-2 border-slate-200">
-                                <td class="pt-2 font-bold text-slate-800" colspan="2">Daily total <span class="text-xs font-normal text-slate-400">(min – max)</span></td>
-                                <td class="pt-2 font-bold text-slate-800 text-right whitespace-nowrap pr-2">1,805–2,275</td>
-                                <td class="pt-2 font-bold text-slate-800 text-right whitespace-nowrap">139–195g</td>
-                            </tr>
-                        </tbody>
-                    </table>
+                <div class="space-y-2">
+
+                    <div class="border border-slate-100 rounded-xl p-3">
+                        <div class="flex justify-between items-baseline mb-1">
+                            <span class="text-sm font-semibold text-slate-800">Breakfast</span>
+                            <span class="text-xs text-slate-400 shrink-0 ml-3">~680 cal · ~45g</span>
+                        </div>
+                        <p class="text-xs text-slate-600">3–4 eggs, 2 oz smoked salmon, 1 fruit, 1 cup roast veg (carrots, potatoes, etc.)</p>
+                        <p class="text-xs text-slate-400 mt-0.5">swap: 2 sausage links instead of salmon</p>
+                    </div>
+
+                    <div class="border border-slate-100 rounded-xl p-3">
+                        <div class="flex justify-between items-baseline mb-1">
+                            <span class="text-sm font-semibold text-slate-800">Lunch</span>
+                            <span class="text-xs text-slate-400 shrink-0 ml-3">~550 cal · ~50g</span>
+                        </div>
+                        <p class="text-xs text-slate-600">Big salad + 6–8 oz protein (fish, chicken…)</p>
+                    </div>
+
+                    <div class="border border-slate-100 rounded-xl p-3">
+                        <div class="flex justify-between items-baseline mb-1">
+                            <span class="text-sm font-semibold text-slate-800">Dinner</span>
+                            <span class="text-xs text-slate-400 shrink-0 ml-3">~525 cal · ~42g</span>
+                        </div>
+                        <p class="text-xs text-slate-600">1 cup white rice, ½ chicken breast, ½ cup broccoli</p>
+                    </div>
+
+                    <div class="border border-slate-100 rounded-xl p-3">
+                        <p class="text-sm font-semibold text-slate-800 mb-2">Evening Drink <span class="text-xs font-normal text-slate-400">(pick one)</span></p>
+                        <div class="space-y-1.5">
+                            <div class="flex justify-between items-center">
+                                <span class="text-xs text-slate-600">Protein Shake · 1.5 cups 2% milk + 1 scoop ON</span>
+                                <span class="text-xs text-slate-400 shrink-0 ml-3">300 cal · 36g</span>
+                            </div>
+                            <div class="flex justify-between items-center">
+                                <span class="text-xs text-slate-600">Vanilla Latte · 1 cup 1% milk</span>
+                                <span class="text-xs text-slate-400 shrink-0 ml-3">107 cal · 8g</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="border border-slate-100 rounded-xl p-3">
+                        <p class="text-sm font-semibold text-slate-800 mb-2">Snacks <span class="text-xs font-normal text-slate-400">(×2 per day, pick one each)</span></p>
+                        <div class="space-y-1.5">
+                            <div class="flex justify-between items-center">
+                                <span class="text-xs text-slate-600">Carrots</span>
+                                <span class="text-xs text-slate-400">25 cal · 1g</span>
+                            </div>
+                            <div class="flex justify-between items-center">
+                                <span class="text-xs text-slate-600">Cheese Stick</span>
+                                <span class="text-xs text-slate-400">80 cal · 7g</span>
+                            </div>
+                            <div class="flex justify-between items-center">
+                                <span class="text-xs text-slate-600">Greek Yogurt</span>
+                                <span class="text-xs text-slate-400">110 cal · 11g</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-slate-50 rounded-xl p-3 border border-slate-200">
+                        <div class="flex justify-between items-center">
+                            <span class="text-sm font-bold text-slate-800">Daily total <span class="text-xs font-normal text-slate-400">(min–max)</span></span>
+                            <div class="text-right shrink-0 ml-3">
+                                <span class="text-sm font-bold text-slate-800">1,805–2,275 cal</span>
+                                <span class="text-xs text-slate-500 block">139–195g protein</span>
+                            </div>
+                        </div>
+                    </div>
+
                 </div>
                 <p class="text-[10px] text-slate-400 mt-3">Drinks: water, unsweetened tea, Diet Coke only</p>
             </section>
