@@ -281,6 +281,7 @@
         let currentLogs = [];
         let currentMealLogs = [];
         let currentSnackLogs = [];
+        let currentExtraCals = [];
         const SNACK_OPTIONS = [
             { name: 'Carrots',      cal: 25,  protein: 1  },
             { name: 'Cheese Stick', cal: 80,  protein: 7  },
@@ -468,6 +469,27 @@
                     </div>`);
             }
 
+            // ── Extra calories ──
+            const todayExtras = currentExtraCals.filter(e => e.date === dateStr);
+            const extraTotal  = todayExtras.reduce((s, e) => s + (e.calories || 0), 0);
+            if (todayExtras.length) {
+                done.push(`<div class="p-3 bg-orange-50 rounded-xl border border-orange-200">
+                    <p class="text-sm font-semibold text-orange-700 mb-1">Unplanned · +${extraTotal} cal</p>
+                    <div class="flex flex-wrap gap-1.5">
+                        ${todayExtras.map(e => `<span class="text-xs bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full">${e.note ? escapeHtml(e.note) + ' · ' : ''}${e.calories} cal</span>`).join('')}
+                    </div>
+                </div>`);
+            }
+            active.push(`
+                <div class="p-3 bg-white rounded-xl border border-slate-200 shadow-sm">
+                    <p class="text-sm font-semibold text-slate-800 mb-2">Log unplanned calories</p>
+                    <div class="flex gap-2 items-center">
+                        <input type="text" id="extraCalNote" placeholder="What was it?" class="flex-1 p-2 border border-slate-300 rounded-lg bg-slate-50 text-sm focus:outline-none focus:ring-2 focus:ring-orange-300">
+                        <input type="number" id="extraCalAmount" placeholder="cal" min="1" class="w-16 p-2 border border-slate-300 rounded-lg bg-slate-50 text-center text-sm focus:outline-none focus:ring-2 focus:ring-orange-300">
+                        <button onclick="saveExtraCals()" class="px-3 py-2 bg-orange-500 hover:bg-orange-600 text-white text-sm font-medium rounded-lg transition-colors">Add</button>
+                    </div>
+                </div>`);
+
             // ── Workout — always interactive; lighter styling before 5 PM ──
             const todayEx = getTodayWorkouts();
             if (!todayEx) {
@@ -518,9 +540,11 @@
             if (!upNextHtml)   upNextHtml = '<p class="text-sm text-slate-400 italic text-center py-6">All done for today!</p>';
 
             // Preserve any in-progress input values across re-render
-            const prevSleep    = document.getElementById('sleepInput')?.value;
-            const prevWeight   = document.getElementById('weightInput')?.value;
-            const prevOffPlan  = document.getElementById('offPlanInput')?.value;
+            const prevSleep      = document.getElementById('sleepInput')?.value;
+            const prevWeight     = document.getElementById('weightInput')?.value;
+            const prevOffPlan    = document.getElementById('offPlanInput')?.value;
+            const prevExtraNote  = document.getElementById('extraCalNote')?.value;
+            const prevExtraAmt   = document.getElementById('extraCalAmount')?.value;
 
             const upnextList       = document.getElementById('upnext-list');
             const completedList    = document.getElementById('completed-list');
@@ -530,9 +554,11 @@
             completedList.innerHTML = done.join('');
             completedSection.classList.toggle('hidden', done.length === 0);
 
-            if (prevSleep   && document.getElementById('sleepInput'))   document.getElementById('sleepInput').value   = prevSleep;
-            if (prevWeight  && document.getElementById('weightInput'))  document.getElementById('weightInput').value  = prevWeight;
-            if (prevOffPlan && document.getElementById('offPlanInput')) document.getElementById('offPlanInput').value = prevOffPlan;
+            if (prevSleep     && document.getElementById('sleepInput'))     document.getElementById('sleepInput').value     = prevSleep;
+            if (prevWeight    && document.getElementById('weightInput'))    document.getElementById('weightInput').value    = prevWeight;
+            if (prevOffPlan   && document.getElementById('offPlanInput'))   document.getElementById('offPlanInput').value   = prevOffPlan;
+            if (prevExtraNote && document.getElementById('extraCalNote'))   document.getElementById('extraCalNote').value   = prevExtraNote;
+            if (prevExtraAmt  && document.getElementById('extraCalAmount')) document.getElementById('extraCalAmount').value = prevExtraAmt;
         }
 
         // ── App init ───────────────────────────────────────────────
@@ -675,7 +701,7 @@
             const cutoff = new Date();
             cutoff.setDate(cutoff.getDate() - 2);
             cutoff.setHours(0, 0, 0, 0);
-            const cols = ['sleep_logs','weight_logs','diet_breaks','workouts','workout_logs','meal_logs','snack_logs','workout_checks'];
+            const cols = ['sleep_logs','weight_logs','diet_breaks','workouts','workout_logs','meal_logs','snack_logs','workout_checks','extra_cal_logs'];
             for (const col of cols) {
                 const snap = await getDocs(query(collection(db, col), where('userId', '==', uid)));
                 for (const d of snap.docs) {
@@ -698,12 +724,13 @@
 
             cleanupOldLogs(currentUser.uid);
 
-            let dietLogs = [], workoutLogs = [], legacyLogs = [], sleepLogs = [], weightLogs = [], workoutCheckLogs = [], mealLogs = [], snackLogs = [];
+            let dietLogs = [], workoutLogs = [], legacyLogs = [], sleepLogs = [], weightLogs = [], workoutCheckLogs = [], mealLogs = [], snackLogs = [], extraCalLogs = [];
             const refresh = () => {
                 currentLogs = [...dietLogs, ...workoutLogs, ...legacyLogs, ...sleepLogs, ...weightLogs, ...workoutCheckLogs]
                     .sort((a, b) => getMillis(b.timestamp) - getMillis(a.timestamp));
                 currentMealLogs = mealLogs;
                 currentSnackLogs = snackLogs;
+                currentExtraCals = extraCalLogs;
                 renderCalendar(currentLogs);
                 updateMonthlySummary(currentLogs);
                 renderWeightChart(currentLogs);
@@ -713,7 +740,8 @@
                 const historyEntries = [
                     ...currentLogs.filter(l => l.type !== 'workout_check'),
                     ...mealLogs.map(ml => ({ ...ml, _isMeal: true })),
-                    ...snackLogs.map(sl => ({ ...sl, _isSnack: true }))
+                    ...snackLogs.map(sl => ({ ...sl, _isSnack: true })),
+                    ...extraCalLogs.map(e => ({ ...e, _isExtra: true }))
                 ].sort((a, b) => getMillis(b.timestamp) - getMillis(a.timestamp)).slice(0, 60);
 
                 if (!historyEntries.length) {
@@ -727,6 +755,7 @@
                     else if (log._isMeal)           text = `<span class="${log.followed ? 'text-emerald-600' : 'text-orange-500'} font-medium">${log.followed ? '✓' : '✗'} ${escapeHtml(log.meal)}:</span> ${log.followed ? 'On plan' : 'Off plan'}`;
                     else if (log.type === 'diet')    text = `<span class="text-negative font-medium">Diet Break:</span> ${escapeHtml(log.description)}`;
                     else if (log.type === 'sleep')   text = `<span class="text-blue-500 font-medium">Sleep:</span> ${log.hours} hrs`;
+                    else if (log._isExtra)          text = `<span class="text-orange-500 font-medium">+${log.calories} cal unplanned:</span> ${escapeHtml(log.note || '—')}`;
                     else if (log.type === 'weight')  text = `<span class="text-purple-500 font-medium">Weight:</span> ${log.weight} lbs`;
                     else text = `<span class="text-primary font-medium">Workout:</span> ${(log.exercises || []).map(e => e.weight ? `${escapeHtml(e.name)} (${e.weight}lbs x ${e.reps})` : `${escapeHtml(e.name)} (${e.value}${e.unit})`).join(', ')}`;
                     return `<li class="p-3 bg-slate-50 rounded-lg border border-slate-100 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1"><div class="flex-1 text-xs sm:text-sm">${text}</div><div class="text-[10px] text-slate-400 whitespace-nowrap">${date}</div></li>`;
@@ -743,6 +772,7 @@
             unsubscribers.push(onSnapshot(q('workout_checks'), s => { workoutCheckLogs = s.docs.map(d => ({id: d.id, type: 'workout_check', ...d.data()})); refresh(); }));
             unsubscribers.push(onSnapshot(q('meal_logs'),      s => { mealLogs         = s.docs.map(d => ({id: d.id,                        ...d.data()})); refresh(); }));
             unsubscribers.push(onSnapshot(q('snack_logs'),     s => { snackLogs        = s.docs.map(d => ({id: d.id, type: 'snack',         ...d.data()})); refresh(); }));
+            unsubscribers.push(onSnapshot(q('extra_cal_logs'), s => { extraCalLogs     = s.docs.map(d => ({id: d.id, type: 'extra_cal',     ...d.data()})); refresh(); }));
         }
 
         window.saveMealLog = async (mealName, followed, notes = '') => {
@@ -766,6 +796,21 @@
         window.skipOffPlanNote = async (mealName) => {
             offPlanPendingMeal = null;
             await saveMealLog(mealName, false, '');
+        };
+
+        window.saveExtraCals = async () => {
+            if (!currentUser) return;
+            const calories = parseInt(document.getElementById('extraCalAmount')?.value);
+            if (!isFinite(calories) || calories <= 0) return showToast('Enter calories amount.');
+            const note    = document.getElementById('extraCalNote')?.value.trim() || '';
+            const now     = new Date();
+            const dateStr = `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`;
+            try {
+                await addDoc(collection(db, 'extra_cal_logs'), { calories, note, date: dateStr, userId: currentUser.uid, timestamp: serverTimestamp() });
+                document.getElementById('extraCalNote').value   = '';
+                document.getElementById('extraCalAmount').value = '';
+                showToast(`+${calories} cal logged!`);
+            } catch(e) { showToast('DB Error: ' + e.message); }
         };
 
         window.saveEveningDrink = async (choice) => {
@@ -837,6 +882,15 @@
                 const [y, m2, d2] = sl.date.split('-').map(Number);
                 if (y !== year || m2 - 1 !== month) return;
                 daysData[d2].calsIn += SNACK_CAL_MAP[sl.food] ?? 0;
+                daysData[d2].hasLog = true;
+            });
+
+            // Extra (unplanned) calories
+            currentExtraCals.forEach(e => {
+                if (!e.date) return;
+                const [y, m2, d2] = e.date.split('-').map(Number);
+                if (y !== year || m2 - 1 !== month) return;
+                daysData[d2].calsIn += e.calories || 0;
                 daysData[d2].hasLog = true;
             });
 
@@ -972,10 +1026,12 @@
                 if (sl) addRow(`Snack ${slot}`, sl.food, true);
             });
 
-            // Latte (non-lift days only)
-            if (!LIFT_DAYS.has(dow)) {
-                const latteLog = currentMealLogs.find(l => l.date === dateStr && l.meal === 'Latte');
-                if (latteLog) addRow('Vanilla Latte', '1 cup 1% milk · 107 cal', true);
+            // Extra (unplanned) calories
+            const extras = currentExtraCals.filter(e => e.date === dateStr);
+            if (extras.length) {
+                const total = extras.reduce((s, e) => s + (e.calories || 0), 0);
+                extras.forEach(e => addRow('Unplanned', `${e.note ? escapeHtml(e.note) + ' · ' : ''}${e.calories} cal`, false));
+                if (extras.length > 1) addRow('Unplanned total', `+${total} cal`, false);
             }
 
             // Workout
