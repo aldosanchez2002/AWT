@@ -41,7 +41,7 @@ function calcDayTotals(dateStr, currentMealLogs = [], currentSnackLogs = [], cur
         const isShake = ml.meal === 'After-dinner shake';
         const choice  = isShake ? (ml.choice ?? (ml.followed ? 'shake' : 'skip')) : null;
         calsIn    += isShake ? (DRINK_CALS[choice]    ?? 0) : (ml.followed ? (MEAL_CALS[ml.meal]     ?? 0) : (ml.cal ?? MEAL_CALS[ml.meal] ?? 0));
-        proteinIn += isShake ? (DRINK_PROTEINS[choice] ?? 0) : (ml.followed ? (MEAL_PROTEINS[ml.meal] ?? 0) : 0);
+        proteinIn += isShake ? (DRINK_PROTEINS[choice] ?? 0) : (ml.followed ? (MEAL_PROTEINS[ml.meal] ?? 0) : (ml.protein ?? 0));
     });
     currentSnackLogs.filter(sl => sl.date === dateStr).forEach(sl => {
         calsIn    += SNACK_CAL_ALL[sl.food]     ?? 0;
@@ -50,6 +50,13 @@ function calcDayTotals(dateStr, currentMealLogs = [], currentSnackLogs = [], cur
     currentExtraCals.filter(e => e.date === dateStr).forEach(e => { calsIn += e.calories || 0; });
     return { calsIn, proteinIn };
 }
+
+// Calendar dot threshold (mirrors renderCalendar)
+const meetsProteinTarget = proteinIn => proteinIn >= 160;
+
+// Weekly summary helpers (mirror renderWeeklySummary)
+const fmtWeeklyNet = net => net == null ? '—' : (net > 0 ? '+' : '') + net + ' cal';
+const avgDeficit   = (nets) => nets.length ? Math.round(nets.reduce((a,b)=>a+b,0)/nets.length) : null;
 
 const D = '2026-12-2'; // test date string
 
@@ -148,7 +155,7 @@ describe('calcDayTotals — on-plan meals', () => {
 });
 
 describe('calcDayTotals — off-plan meals', () => {
-    test('uses the saved cal field, counts 0 protein', () => {
+    test('uses the saved cal field, counts 0 protein when protein field absent', () => {
         const meals = [{ date: D, meal: 'Lunch', followed: false, cal: 1200 }];
         const { calsIn, proteinIn } = calcDayTotals(D, meals);
         assert.equal(calsIn, 1200);
@@ -159,6 +166,29 @@ describe('calcDayTotals — off-plan meals', () => {
         const meals = [{ date: D, meal: 'Dinner', followed: false }];
         const { calsIn } = calcDayTotals(D, meals);
         assert.equal(calsIn, 525);
+    });
+
+    test('reads protein field when present on off-plan meal', () => {
+        const meals = [{ date: D, meal: 'Dinner', followed: false, cal: 900, protein: 75 }];
+        const { calsIn, proteinIn } = calcDayTotals(D, meals);
+        assert.equal(calsIn, 900);
+        assert.equal(proteinIn, 75);
+    });
+
+    test('accumulates protein across multiple off-plan meals', () => {
+        const meals = [
+            { date: D, meal: 'Breakfast', followed: false, cal: 470, protein: 22 },
+            { date: D, meal: 'Dinner',    followed: false, cal: 900, protein: 75 },
+        ];
+        const { calsIn, proteinIn } = calcDayTotals(D, meals);
+        assert.equal(calsIn, 1370);
+        assert.equal(proteinIn, 97);
+    });
+
+    test('protein field of 0 on off-plan meal counts as 0', () => {
+        const meals = [{ date: D, meal: 'Lunch', followed: false, cal: 600, protein: 0 }];
+        const { proteinIn } = calcDayTotals(D, meals);
+        assert.equal(proteinIn, 0);
     });
 });
 
@@ -282,5 +312,88 @@ describe('calcDayTotals — full on-plan day', () => {
     test('protein target met (≥160g)', () => {
         const { proteinIn } = calcDayTotals(D, meals, snacks);
         assert.ok(proteinIn >= 160);
+    });
+});
+
+// ── Calendar protein dot threshold ────────────────────────────────────────
+describe('calendar protein dot', () => {
+    test('green dot at exactly 160g', () => {
+        assert.ok(meetsProteinTarget(160));
+    });
+
+    test('red X at 159g (1g below target)', () => {
+        assert.ok(!meetsProteinTarget(159));
+    });
+
+    test('green dot above target', () => {
+        assert.ok(meetsProteinTarget(185));
+    });
+
+    test('red X at 0g', () => {
+        assert.ok(!meetsProteinTarget(0));
+    });
+
+    test('full on-plan day earns green dot', () => {
+        const meals = [
+            { date: D, meal: 'Breakfast',          followed: true },
+            { date: D, meal: 'Lunch',              followed: true },
+            { date: D, meal: 'Dinner',             followed: true },
+            { date: D, meal: 'After-dinner shake', choice: 'shake', followed: true },
+        ];
+        const { proteinIn } = calcDayTotals(D, meals);
+        assert.ok(meetsProteinTarget(proteinIn)); // 45+50+42+36 = 173
+    });
+
+    test('meals only without shake falls short of target', () => {
+        const meals = [
+            { date: D, meal: 'Breakfast', followed: true },
+            { date: D, meal: 'Lunch',     followed: true },
+            { date: D, meal: 'Dinner',    followed: true },
+        ];
+        const { proteinIn } = calcDayTotals(D, meals);
+        assert.ok(!meetsProteinTarget(proteinIn)); // 45+50+42 = 137
+    });
+});
+
+// ── Weekly summary helpers ────────────────────────────────────────────────
+describe('fmtWeeklyNet', () => {
+    test('null returns em dash', () => {
+        assert.equal(fmtWeeklyNet(null), '—');
+    });
+
+    test('deficit formatted with cal suffix', () => {
+        assert.equal(fmtWeeklyNet(-500), '-500 cal');
+    });
+
+    test('surplus prefixed with +', () => {
+        assert.equal(fmtWeeklyNet(300), '+300 cal');
+    });
+
+    test('zero shows no sign', () => {
+        assert.equal(fmtWeeklyNet(0), '0 cal');
+    });
+});
+
+describe('avgDeficit', () => {
+    test('empty array returns null', () => {
+        assert.equal(avgDeficit([]), null);
+    });
+
+    test('single day returns that value', () => {
+        assert.equal(avgDeficit([-600]), -600);
+    });
+
+    test('averages multiple days', () => {
+        assert.equal(avgDeficit([-400, -600, -800]), -600);
+    });
+
+    test('rounds to nearest integer', () => {
+        assert.equal(avgDeficit([-100, -200]), -150); // exact
+        assert.equal(avgDeficit([-100, -300]), -200); // exact
+        assert.equal(avgDeficit([-101, -200]), -150); // -150.5 rounds toward +∞ in JS
+    });
+
+    test('surplus days included in average', () => {
+        assert.equal(avgDeficit([-600, 200]), -200);
     });
 });

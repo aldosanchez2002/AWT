@@ -157,3 +157,37 @@ test('Today tab has Up Next section', async ({ page }) => {
 test('day detail modal is hidden on load', async ({ page }) => {
     await expect(page.locator('#dayModal')).toHaveClass(/hidden/);
 });
+
+// ── Today tab — sleep & weight inputs ─────────────────────────────────────
+test('sleep input is present in Today tab', async ({ page }) => {
+    await expect(page.locator('#sleepInput')).toBeVisible();
+});
+
+test('weight input is present in Today tab', async ({ page }) => {
+    await expect(page.locator('#weightInput')).toBeVisible();
+});
+
+test('sleep input accepts numeric values', async ({ page }) => {
+    await page.locator('#sleepInput').fill('7.5');
+    await expect(page.locator('#sleepInput')).toHaveValue('7.5');
+});
+
+test('weight input accepts numeric values', async ({ page }) => {
+    await page.locator('#weightInput').fill('228');
+    await expect(page.locator('#weightInput')).toHaveValue('228');
+});
+
+test('sleep save button is present', async ({ page }) => {
+    await expect(page.getByRole('button', { name: 'Save' }).first()).toBeVisible();
+});
+
+// ── Progress tab — weekly summary ─────────────────────────────────────────
+test('weekly summary container exists in Progress tab', async ({ page }) => {
+    await page.getByRole('button', { name: 'Progress' }).click();
+    await expect(page.locator('#weekly-summary')).toBeAttached();
+});
+
+test('monthly summary section exists in Progress tab', async ({ page }) => {
+    await page.getByRole('button', { name: 'Progress' }).click();
+    await expect(page.locator('#tab-progress').getByText('Monthly Summary')).toBeVisible();
+});
