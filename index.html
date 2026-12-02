@@ -491,42 +491,21 @@
                     </div>
                 </div>`);
 
-            // ── Workout — always interactive; lighter styling before 5 PM ──
-            const todayEx = getTodayWorkouts();
-            if (!todayEx) {
-                done.push(`<div class="flex items-center gap-3 p-3 bg-slate-50 rounded-xl border border-slate-100">
-                    <span class="text-slate-400 text-sm font-bold w-4 shrink-0">—</span>
-                    <p class="text-sm text-slate-500">Rest day — easy walk or full rest</p>
-                </div>`);
+            // ── Workout — 3-option daily picker ──
+            const workoutLog = currentLogs.find(l => l.type === 'workout_session' && l.date === dateStr);
+            if (workoutLog) {
+                const wtLabels = { lift_walk: 'Lift + Walk', walk: 'Walk', rest: 'Rest' };
+                const wtOk = workoutLog.workoutType !== 'rest';
+                done.push(completedItem('Workout', wtLabels[workoutLog.workoutType] ?? workoutLog.workoutType, wtOk));
             } else {
-                todayEx.forEach(w => {
-                    const exLog = currentLogs.find(l => l.type === 'workout_check' && l.date === dateStr && l.exerciseId === w.id);
-                    if (exLog) {
-                        done.push(completedItem(w.name, exLog.done ? 'Done' : 'Skipped', exLog.done));
-                    } else {
-                        const dn = `<button onclick="saveWorkoutCheck('${w.id}','${w.name}',true)"  class="flex-1 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors">✓ Done</button>`;
-                        const sk = `<button onclick="saveWorkoutCheck('${w.id}','${w.name}',false)" class="flex-1 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-red-300 hover:text-red-500 transition-colors">✗ Skip</button>`;
-                        if (hour >= 17) {
-                            active.push(`
-                                <div class="flex items-center gap-3 p-3 bg-white border border-slate-200 shadow-sm rounded-xl">
-                                    <div class="flex-1 min-w-0">
-                                        <p class="text-sm font-semibold text-slate-800">${w.name}</p>
-                                        <p class="text-xs text-slate-400">${w.detail}</p>
-                                    </div>
-                                    <div class="flex gap-2 shrink-0">${dn}${sk}</div>
-                                </div>`);
-                        } else {
-                            future.push(`
-                                <div class="flex items-center gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl">
-                                    <div class="flex-1 min-w-0">
-                                        <p class="text-sm font-semibold text-slate-600">${w.name}</p>
-                                        <p class="text-xs text-slate-400">${w.detail}</p>
-                                    </div>
-                                    <div class="flex gap-2 shrink-0">${dn}${sk}</div>
-                                </div>`);
-                        }
-                    }
-                });
+                const btn = (val, label) => `<button onclick="saveWorkoutType('${val}')" class="flex-1 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors">${label}</button>`;
+                const btns = [btn('lift_walk','Lift + Walk'), btn('walk','Walk'), btn('rest','Rest')].join('');
+                const card = `<div class="p-3 bg-white border border-slate-200 shadow-sm rounded-xl">
+                    <p class="text-sm font-semibold text-slate-800 mb-2">Workout</p>
+                    <div class="flex gap-2">${btns}</div>
+                </div>`;
+                if (hour >= 17) active.push(card);
+                else future.push(card);
             }
 
             // Build Up Next: active items then "Later today" divider + future previews
@@ -571,13 +550,15 @@
             setInterval(() => renderTodayTab(), 60000);
         }
 
-        window.saveWorkoutCheck = async (exerciseId, name, done) => {
+        window.saveWorkoutType = async (workoutType) => {
             if (!currentUser) return;
             const now     = new Date();
             const dateStr = `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`;
-            const docId   = `${currentUser.uid}_${dateStr}_${exerciseId}`;
+            const docId   = `${currentUser.uid}_${dateStr}_workout_session`;
+            const labels  = { lift_walk: 'Lift + Walk logged!', walk: 'Walk logged!', rest: 'Rest day logged.' };
             try {
-                await setDoc(doc(db, 'workout_checks', docId), { exerciseId, name, date: dateStr, done, type: 'workout_check', userId: currentUser.uid, timestamp: serverTimestamp() });
+                await setDoc(doc(db, 'workout_checks', docId), { workoutType, date: dateStr, type: 'workout_session', userId: currentUser.uid, timestamp: serverTimestamp() });
+                showToast(labels[workoutType] ?? 'Workout logged!');
             } catch(e) { showToast('DB Error: ' + e.message); }
         };
 
@@ -664,9 +645,7 @@
 
             label.innerText = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric' }).format(currentCalendarDate);
 
-            const exDays = {};
-            workouts.forEach(w => exDays[w.id] = new Set());
-
+            let liftWalkDays = 0, walkDays = 0, restDays = 0;
             let sleepTotal = 0, sleepCount = 0, weightTotal = 0, weightCount = 0;
 
             logs.forEach(log => {
@@ -674,8 +653,10 @@
                 if (date.getFullYear() !== year || date.getMonth() !== month) return;
                 if (log.type === 'sleep')          { sleepTotal  += log.hours;  sleepCount++;  }
                 else if (log.type === 'weight')    { weightTotal += log.weight; weightCount++; }
-                else if (log.type === 'workout_check' && log.done && exDays[log.exerciseId]) {
-                    exDays[log.exerciseId].add(log.date);
+                else if (log.type === 'workout_session') {
+                    if (log.workoutType === 'lift_walk') liftWalkDays++;
+                    else if (log.workoutType === 'walk') walkDays++;
+                    else if (log.workoutType === 'rest') restDays++;
                 }
             });
 
@@ -689,9 +670,11 @@
             const avgWeight = weightCount ? (weightTotal / weightCount).toFixed(1) : '—';
 
             let html = '';
-            workouts.forEach(w => html += stat(w.name, exDays[w.id].size || '—', exDays[w.id].size ? ' days' : ''));
-            html += stat('Avg Sleep',  avgSleep,  sleepCount  ? ' hrs' : '');
-            html += stat('Avg Weight', avgWeight, weightCount ? ' lbs' : '');
+            html += stat('Lift + Walk', liftWalkDays || '—', liftWalkDays ? ' days' : '');
+            html += stat('Walk',        walkDays     || '—', walkDays     ? ' days' : '');
+            html += stat('Rest',        restDays     || '—', restDays     ? ' days' : '');
+            html += stat('Avg Sleep',   avgSleep,  sleepCount  ? ' hrs' : '');
+            html += stat('Avg Weight',  avgWeight, weightCount ? ' lbs' : '');
             grid.innerHTML = html;
         }
 
@@ -770,7 +753,7 @@
             unsubscribers.push(onSnapshot(q('workout_logs'),   s => { legacyLogs       = s.docs.map(d => ({id: d.id, type: d.data().type ?? 'workout_session', ...d.data()})); refresh(); }));
             unsubscribers.push(onSnapshot(q('sleep_logs'),     s => { sleepLogs        = s.docs.map(d => ({id: d.id, type: 'sleep',         ...d.data()})); refresh(); }));
             unsubscribers.push(onSnapshot(q('weight_logs'),    s => { weightLogs       = s.docs.map(d => ({id: d.id, type: 'weight',        ...d.data()})); refresh(); }));
-            unsubscribers.push(onSnapshot(q('workout_checks'), s => { workoutCheckLogs = s.docs.map(d => ({id: d.id, type: 'workout_check', ...d.data()})); refresh(); }));
+            unsubscribers.push(onSnapshot(q('workout_checks'), s => { workoutCheckLogs = s.docs.map(d => ({id: d.id, type: d.data().type ?? 'workout_check', ...d.data()})); refresh(); }));
             unsubscribers.push(onSnapshot(q('meal_logs'),      s => { mealLogs         = s.docs.map(d => ({id: d.id,                        ...d.data()})); refresh(); }));
             unsubscribers.push(onSnapshot(q('snack_logs'),     s => { snackLogs        = s.docs.map(d => ({id: d.id, type: 'snack',         ...d.data()})); refresh(); }));
             unsubscribers.push(onSnapshot(q('extra_cal_logs'), s => { extraCalLogs     = s.docs.map(d => ({id: d.id, type: 'extra_cal',     ...d.data()})); refresh(); }));
@@ -1048,22 +1031,10 @@
             }
 
             // Workout
-            if (dow !== 2) {
-                const isLift = LIFT_DAYS.has(dow);
-                const exercises = isLift
-                    ? [
-                        { id: 'squats',       name: 'Squats',         detail: '3×12 · 50 lb' },
-                        { id: 'pushups',      name: 'Pushups',        detail: '3×10'         },
-                        { id: 'planks',       name: 'Planks',         detail: '3×1 min'      },
-                        { id: 'dumbbellRow',  name: 'Dumbbell Row',   detail: '3×12'         },
-                        { id: 'overheadPress',name: 'Overhead Press', detail: '3×12'         },
-                        { id: 'running',      name: 'Walk',           detail: '2 miles'      }
-                      ]
-                    : [{ id: 'running', name: 'Jog', detail: '2 miles' }];
-                exercises.forEach(w => {
-                    const exLog = currentLogs.find(l => l.type === 'workout_check' && inDay(l) && l.exerciseId === w.id);
-                    if (exLog) addRow(w.name, exLog.done ? 'Done' : 'Skipped', exLog.done);
-                });
+            const wLog = currentLogs.find(l => l.type === 'workout_session' && l.date === dateStr);
+            if (wLog) {
+                const wtLabels = { lift_walk: 'Lift + Walk', walk: 'Walk', rest: 'Rest' };
+                addRow('Workout', wtLabels[wLog.workoutType] ?? wLog.workoutType, wLog.workoutType !== 'rest');
             }
 
             // ── Calorie summary ──
