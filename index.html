@@ -277,6 +277,18 @@
 
         const LIFT_DAYS = new Set([0, 1, 3, 5]); // Sun Mon Wed Fri
 
+        const LIFT_PLAN = [
+            { id: 'squats',        name: 'Squats',        sets: 3, reps: 12, weight: 50,   wUnit: 'lb'  },
+            { id: 'pushups',       name: 'Pushups',        sets: 3, reps: 10 },
+            { id: 'planks',        name: 'Planks',         sets: 3, dur: 1,  dUnit: 'min'  },
+            { id: 'dumbbellRow',   name: 'Dumbbell Row',   sets: 3, reps: 12 },
+            { id: 'overheadPress', name: 'Overhead Press', sets: 3, reps: 12 },
+            { id: 'walk',          name: 'Walk',           dist: 2, dUnit: 'mi' },
+        ];
+
+        let liftFormOpen   = false;
+        let liftFormValues = {};
+
         let currentCalendarDate = new Date();
         let currentLogs = [];
         let currentMealLogs = [];
@@ -328,6 +340,34 @@
                 <span class="${ic} text-sm font-bold w-4 shrink-0">${icon}</span>
                 <p class="flex-1 text-sm font-medium text-slate-700">${label}</p>
                 <p class="text-xs font-medium ${vc}">${value}</p>
+            </div>`;
+        }
+
+        function renderLiftForm() {
+            const inp = (id, field, val, step) =>
+                `<input type="number" id="lf_${id}_${field}" value="${liftFormValues[`${id}_${field}`] ?? val}" min="0" step="${step ?? 1}" oninput="liftFormValues['${id}_${field}']=this.value" class="w-11 text-xs text-center border border-slate-200 rounded-md px-1 py-1 focus:outline-none focus:ring-1 focus:ring-emerald-400">`;
+            const rows = LIFT_PLAN.map(ex => {
+                let detail;
+                if ('dist' in ex)
+                    detail = `${inp(ex.id,'dist',ex.dist,'0.5')} <span class="text-xs text-slate-400">${ex.dUnit}</span>`;
+                else if ('dur' in ex)
+                    detail = `${inp(ex.id,'sets',ex.sets)} <span class="text-xs text-slate-400">sets ×</span> ${inp(ex.id,'dur',ex.dur,'0.5')} <span class="text-xs text-slate-400">${ex.dUnit}</span>`;
+                else if ('weight' in ex)
+                    detail = `${inp(ex.id,'sets',ex.sets)} <span class="text-xs text-slate-400">×</span> ${inp(ex.id,'reps',ex.reps)} <span class="text-xs text-slate-400">@ </span>${inp(ex.id,'weight',ex.weight)} <span class="text-xs text-slate-400">${ex.wUnit}</span>`;
+                else
+                    detail = `${inp(ex.id,'sets',ex.sets)} <span class="text-xs text-slate-400">sets ×</span> ${inp(ex.id,'reps',ex.reps)} <span class="text-xs text-slate-400">reps</span>`;
+                return `<div class="flex items-center gap-1.5">
+                    <span class="text-xs font-medium text-slate-700 w-28 shrink-0">${ex.name}</span>
+                    ${detail}
+                </div>`;
+            }).join('');
+            return `<div class="p-3 bg-white border border-slate-200 shadow-sm rounded-xl">
+                <div class="flex items-center justify-between mb-3">
+                    <p class="text-sm font-semibold text-slate-800">Today's Lift</p>
+                    <button onclick="closeLiftForm()" class="text-xs text-slate-400 hover:text-slate-600 transition-colors">Cancel</button>
+                </div>
+                <div class="space-y-2.5 mb-3">${rows}</div>
+                <button onclick="saveLiftWorkout()" class="w-full py-2 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold rounded-lg transition-colors">Log Workout</button>
             </div>`;
         }
 
@@ -497,9 +537,13 @@
                 const wtLabels = { lift_walk: 'Lift + Walk', walk: 'Walk', rest: 'Rest' };
                 const wtOk = workoutLog.workoutType !== 'rest';
                 done.push(completedItem('Workout', wtLabels[workoutLog.workoutType] ?? workoutLog.workoutType, wtOk));
+            } else if (liftFormOpen) {
+                const card = renderLiftForm();
+                if (hour >= 17) active.push(card);
+                else future.push(card);
             } else {
-                const btn = (val, label) => `<button onclick="saveWorkoutType('${val}')" class="flex-1 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors">${label}</button>`;
-                const btns = [btn('lift_walk','Lift + Walk'), btn('walk','Walk'), btn('rest','Rest')].join('');
+                const btn = (onclick, label) => `<button onclick="${onclick}" class="flex-1 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors">${label}</button>`;
+                const btns = [btn("openLiftForm()",'Lift + Walk'), btn("saveWorkoutType('walk')",'Walk'), btn("saveWorkoutType('rest')",'Rest')].join('');
                 const card = `<div class="p-3 bg-white border border-slate-200 shadow-sm rounded-xl">
                     <p class="text-sm font-semibold text-slate-800 mb-2">Workout</p>
                     <div class="flex gap-2">${btns}</div>
@@ -550,12 +594,39 @@
             setInterval(() => renderTodayTab(), 60000);
         }
 
+        window.openLiftForm  = () => { liftFormOpen = true;  renderTodayTab(); };
+        window.closeLiftForm = () => { liftFormOpen = false; liftFormValues = {}; renderTodayTab(); };
+
+        window.saveLiftWorkout = async () => {
+            if (!currentUser) return;
+            const now     = new Date();
+            const dateStr = `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`;
+            const docId   = `${currentUser.uid}_${dateStr}_workout_session`;
+            const v = (id, field, def) => {
+                const el = document.getElementById(`lf_${id}_${field}`);
+                return el ? (parseFloat(el.value) || 0) : def;
+            };
+            const exercises = LIFT_PLAN.map(ex => {
+                const e = { id: ex.id, name: ex.name };
+                if ('dist'   in ex) { e.dist = v(ex.id,'dist',ex.dist);   e.dUnit = ex.dUnit; }
+                else if ('dur' in ex) { e.sets = v(ex.id,'sets',ex.sets); e.dur = v(ex.id,'dur',ex.dur); e.dUnit = ex.dUnit; }
+                else if ('weight' in ex) { e.sets = v(ex.id,'sets',ex.sets); e.reps = v(ex.id,'reps',ex.reps); e.weight = v(ex.id,'weight',ex.weight); e.wUnit = ex.wUnit; }
+                else { e.sets = v(ex.id,'sets',ex.sets); e.reps = v(ex.id,'reps',ex.reps); }
+                return e;
+            });
+            try {
+                await setDoc(doc(db, 'workout_checks', docId), { workoutType: 'lift_walk', exercises, date: dateStr, type: 'workout_session', userId: currentUser.uid, timestamp: serverTimestamp() });
+                liftFormOpen = false; liftFormValues = {};
+                showToast('Lift + Walk logged!');
+            } catch(e) { showToast('DB Error: ' + e.message); }
+        };
+
         window.saveWorkoutType = async (workoutType) => {
             if (!currentUser) return;
             const now     = new Date();
             const dateStr = `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`;
             const docId   = `${currentUser.uid}_${dateStr}_workout_session`;
-            const labels  = { lift_walk: 'Lift + Walk logged!', walk: 'Walk logged!', rest: 'Rest day logged.' };
+            const labels  = { walk: 'Walk logged!', rest: 'Rest day logged.' };
             try {
                 await setDoc(doc(db, 'workout_checks', docId), { workoutType, date: dateStr, type: 'workout_session', userId: currentUser.uid, timestamp: serverTimestamp() });
                 showToast(labels[workoutType] ?? 'Workout logged!');
@@ -1035,6 +1106,16 @@
             if (wLog) {
                 const wtLabels = { lift_walk: 'Lift + Walk', walk: 'Walk', rest: 'Rest' };
                 addRow('Workout', wtLabels[wLog.workoutType] ?? wLog.workoutType, wLog.workoutType !== 'rest');
+                if (wLog.exercises) {
+                    wLog.exercises.forEach(ex => {
+                        let detail;
+                        if ('dist'   in ex) detail = `${ex.dist} ${ex.dUnit}`;
+                        else if ('dur' in ex) detail = `${ex.sets}×${ex.dur} ${ex.dUnit}`;
+                        else if ('weight' in ex && ex.weight) detail = `${ex.sets}×${ex.reps} @ ${ex.weight} ${ex.wUnit}`;
+                        else detail = `${ex.sets}×${ex.reps}`;
+                        addRow(ex.name, detail, true);
+                    });
+                }
             }
 
             // ── Calorie summary ──
