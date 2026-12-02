@@ -272,8 +272,8 @@ describe('calcDayTotals — full on-plan day', () => {
         assert.equal(calsIn - getTDEE(3), -710);
     });
 
-    test('protein target met (≥180g)', () => {
+    test('protein target met (≥160g)', () => {
         const { proteinIn } = calcDayTotals(D, meals, snacks);
-        assert.ok(proteinIn >= 180);
+        assert.ok(proteinIn >= 160);
     });
 });

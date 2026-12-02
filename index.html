@@ -213,7 +213,7 @@
                     <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-full bg-lime-100    border border-lime-300    inline-block"></span> −200 to −400</span>
                     <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-full bg-amber-100   border border-amber-300   inline-block"></span> 0 to −200</span>
                     <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-full bg-rose-100    border border-rose-300    inline-block"></span> surplus</span>
-                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span> ≥180g protein</span>
+                    <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span> ≥160g protein</span>
                 </div>
             </section>
 
@@ -379,7 +379,7 @@
             const el = document.getElementById('today-stats');
             if (!el) return;
             const { calsIn, proteinIn } = calcDayTotals(dateStr);
-            const proteinTarget = 180;
+            const proteinTarget = 160;
             if (calsIn === 0 && proteinIn === 0) { el.innerHTML = ''; return; }
             const net      = calsIn - tdee;
             const netLabel = (net > 0 ? '+' : '') + net;
@@ -1114,7 +1114,7 @@
                     else if (net <= -200) colorCls = 'bg-lime-100    border-lime-300    text-lime-800';
                     else if (net <=    0) colorCls = 'bg-amber-100   border-amber-300   text-amber-800';
                     else                  colorCls = 'bg-rose-100    border-rose-300    text-rose-800';
-                    const indicator = d.proteinIn >= 180
+                    const indicator = d.proteinIn >= 160
                         ? '<span class="absolute top-0.5 left-0.5 w-2 h-2 rounded-full bg-emerald-500"></span>'
                         : '<span class="absolute top-0.5 left-0.5 text-[8px] leading-none font-black text-rose-500">✗</span>';
                     scoreHtml = `${indicator}<span class="absolute bottom-0.5 left-1/2 -translate-x-1/2 text-[6px] leading-none font-bold opacity-70">${label}</span>`;
@@ -1252,7 +1252,7 @@
             const { calsIn, proteinIn } = calcDayTotals(dateStr);
 
             if (calsIn > 0 || proteinIn > 0) {
-                const proteinTarget = 180;
+                const proteinTarget = 160;
                 const proMet    = proteinIn >= proteinTarget;
                 const proColor  = proMet ? 'text-emerald-600' : 'text-amber-500';
                 const proBar    = proMet ? 'bg-emerald-400' : 'bg-amber-400';

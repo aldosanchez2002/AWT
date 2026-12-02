@@ -124,7 +124,7 @@ test('calendar legend shows deficit bands and protein dot', async ({ page }) => 
     const progress = page.locator('#tab-progress');
     await expect(progress.getByText(/−400\+ deficit/)).toBeVisible();
     await expect(progress.getByText(/surplus/)).toBeVisible();
-    await expect(progress.getByText(/≥180g protein/)).toBeVisible();
+    await expect(progress.getByText(/≥160g protein/)).toBeVisible();
 });
 
 test('calendar month navigation works', async ({ page }) => {
