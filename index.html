@@ -802,66 +802,85 @@
 
             const daysInMonth = new Date(year, month + 1, 0).getDate();
             const daysData = {};
-            for (let i = 1; i <= daysInMonth; i++) daysData[i] = { done: 0, hasSleep: false, hasWeight: false, dietBreak: false };
+            for (let i = 1; i <= daysInMonth; i++) daysData[i] = { calsIn: 0, hasLog: false, dietBreak: false };
 
+            // Calorie lookup tables
+            const MEAL_CALS   = { 'Breakfast': 680, 'Lunch': 550, 'Dinner': 500 };
+            const DRINK_CALS  = { shake: 300, latte: 107, skip: 0 };
+            const SNACK_CAL_MAP = Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s.cal]));
+            // TDEE estimates: Lift 2800, Cardio 2600, Rest 2400
+            const getTDEE = dow => LIFT_DAYS.has(dow) ? 2800 : dow === 2 ? 2400 : 2600;
+
+            // Diet breaks
             logs.forEach(log => {
-                if (log.type === 'workout_check') {
-                    if (!log.date || !log.done) return;
-                    const [y, m2, d2] = log.date.split('-').map(Number);
-                    if (y !== year || m2 - 1 !== month) return;
-                    daysData[d2].done++;
-                    return;
-                }
+                if (log.type !== 'diet') return;
                 const d = getLogDate(log.timestamp);
                 if (d.getFullYear() !== year || d.getMonth() !== month) return;
-                const day = d.getDate();
-                if (log.type === 'diet')   { daysData[day].dietBreak = true; }
-                if (log.type === 'sleep'  && !daysData[day].hasSleep)  { if (log.hours >= 7) daysData[day].done++; daysData[day].hasSleep  = true; }
-                if (log.type === 'weight' && !daysData[day].hasWeight) { daysData[day].done++; daysData[day].hasWeight = true; }
+                daysData[d.getDate()].dietBreak = true;
             });
 
+            // Meal calories
             currentMealLogs.forEach(ml => {
-                if (!ml.date || !ml.followed) return;
+                if (!ml.date) return;
                 const [y, m2, d2] = ml.date.split('-').map(Number);
                 if (y !== year || m2 - 1 !== month) return;
-                daysData[d2].done++;
+                const cal = ml.meal === 'After-dinner shake'
+                    ? (DRINK_CALS[ml.choice] ?? 300)
+                    : (MEAL_CALS[ml.meal] ?? 0);
+                daysData[d2].calsIn += cal;
+                daysData[d2].hasLog = true;
             });
 
+            // Snack calories
             currentSnackLogs.forEach(sl => {
                 if (!sl.date) return;
                 const [y, m2, d2] = sl.date.split('-').map(Number);
                 if (y !== year || m2 - 1 !== month) return;
-                daysData[d2].done++;
+                daysData[d2].calsIn += SNACK_CAL_MAP[sl.food] ?? 0;
+                daysData[d2].hasLog = true;
             });
 
-            const getExpected = (d, m, y) => {
-                const dow = new Date(y, m, d).getDay();
-                if (dow === 2) return 8;          // Rest: 2 health + 4 meals + 2 snacks
-                if (LIFT_DAYS.has(dow)) return 15; // Lift: 2 + 4 + 7 + 2 snacks
-                return 9;                          // Cardio: 2 + 4 + 1 + 2 snacks
-            };
+            // For TODAY: project unlogged future meals using plan calories
+            const todayD = now.getDate();
+            if (now.getFullYear() === year && now.getMonth() === month) {
+                const todayHour = now.getHours();
+                MEALS.forEach(m => {
+                    const alreadyLogged = currentMealLogs.some(ml => {
+                        const [,, d2] = (ml.date || '').split('-').map(Number);
+                        return d2 === todayD && ml.meal === m.name;
+                    });
+                    if (!alreadyLogged && todayHour < m.end) {
+                        const cal = m.name === 'After-dinner shake' ? 300 : (MEAL_CALS[m.name] ?? 0);
+                        daysData[todayD].calsIn += cal;
+                        daysData[todayD].hasLog = true;
+                    }
+                });
+            }
 
             const cells = [];
             for (let i = 0; i < new Date(year, month, 1).getDay(); i++) cells.push('<div></div>');
             for (let i = 1; i <= daysInMonth; i++) {
-                const d       = daysData[i];
-                const isToday = i === now.getDate() && month === now.getMonth() && year === now.getFullYear();
+                const d        = daysData[i];
+                const isToday  = i === now.getDate() && month === now.getMonth() && year === now.getFullYear();
                 const isFuture = new Date(year, month, i) > now;
 
-                let colorCls = 'bg-slate-100 border-slate-200 text-slate-400';
+                let colorCls  = 'bg-slate-100 border-slate-200 text-slate-400';
                 let scoreHtml = '';
 
-                if (!isFuture && d.done > 0) {
-                    const pct = Math.min(100, Math.round(d.done / getExpected(i, month, year) * 100));
-                    if      (pct >= 90) colorCls = 'bg-emerald-100 border-emerald-300 text-emerald-800';
-                    else if (pct >= 70) colorCls = 'bg-lime-100    border-lime-300    text-lime-800';
-                    else if (pct >= 50) colorCls = 'bg-amber-100   border-amber-300   text-amber-800';
-                    else                colorCls = 'bg-rose-100    border-rose-300    text-rose-800';
-                    scoreHtml = `<span class="absolute bottom-0.5 left-1/2 -translate-x-1/2 text-[6px] leading-none font-bold opacity-70">${pct}%</span>`;
+                if (!isFuture && d.hasLog) {
+                    const dow  = new Date(year, month, i).getDay();
+                    const tdee = getTDEE(dow);
+                    const net  = d.calsIn - tdee;
+                    const label = (net > 0 ? '+' : '') + net;
+                    if      (net <= -400) colorCls = 'bg-emerald-100 border-emerald-300 text-emerald-800';
+                    else if (net <= -200) colorCls = 'bg-lime-100    border-lime-300    text-lime-800';
+                    else if (net <=    0) colorCls = 'bg-amber-100   border-amber-300   text-amber-800';
+                    else                  colorCls = 'bg-rose-100    border-rose-300    text-rose-800';
+                    scoreHtml = `<span class="absolute bottom-0.5 left-1/2 -translate-x-1/2 text-[6px] leading-none font-bold opacity-70">${label}</span>`;
                 }
 
-                const ring    = isToday ? 'ring-2 ring-primary ring-offset-1' : '';
-                const dietDot = d.dietBreak ? '<span class="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-negative"></span>' : '';
+                const ring     = isToday ? 'ring-2 ring-primary ring-offset-1' : '';
+                const dietDot  = d.dietBreak ? '<span class="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-negative"></span>' : '';
                 const clickable = !isFuture ? `onclick="showDayDetails(${year},${month},${i})" style="cursor:pointer"` : '';
                 cells.push(`<div ${clickable} class="relative flex items-center justify-center h-10 rounded-lg border ${colorCls} ${ring} text-sm font-medium">${i}${scoreHtml}${dietDot}</div>`);
             }
