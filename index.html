@@ -331,15 +331,17 @@
         };
 
         // ── Today Tab ─────────────────────────────────────────────
-        function completedItem(label, value, success) {
+        function completedItem(label, value, success, editFn) {
             const bg   = success ? 'bg-emerald-50 border-emerald-100' : 'bg-orange-50 border-orange-100';
             const icon = success ? '✓' : '✗';
             const ic   = success ? 'text-emerald-500' : 'text-orange-500';
             const vc   = success ? 'text-slate-500'   : 'text-orange-600';
+            const editBtn = editFn ? `<button onclick="${editFn}" class="text-[11px] text-slate-400 hover:text-slate-600 shrink-0 px-1 transition-colors">Edit</button>` : '';
             return `<div class="flex items-center gap-3 p-3 ${bg} rounded-xl border">
                 <span class="${ic} text-sm font-bold w-4 shrink-0">${icon}</span>
                 <p class="flex-1 text-sm font-medium text-slate-700">${label}</p>
                 <p class="text-xs font-medium ${vc}">${value}</p>
+                ${editBtn}
             </div>`;
         }
 
@@ -397,7 +399,7 @@
             const sleepLogged = currentLogs.find(l => l.type === 'sleep' && getLogDate(l.timestamp) >= todayStart);
             if (sleepLogged) {
                 const sleepOk = sleepLogged.hours >= 7;
-                done.push(completedItem('Sleep', `${sleepLogged.hours} hrs${sleepOk ? '' : ' ⚠ under 7h'}`, sleepOk));
+                done.push(completedItem('Sleep', `${sleepLogged.hours} hrs${sleepOk ? '' : ' ⚠ under 7h'}`, sleepOk, `undoLog('sleep_logs','${sleepLogged.id}')`));
             } else {
                 active.push(`
                     <div class="flex items-center gap-3 p-3 bg-white rounded-xl border border-slate-200 shadow-sm">
@@ -414,7 +416,7 @@
             // ── Weight — always actionable until logged ──
             const weightLogged = currentLogs.find(l => l.type === 'weight' && getLogDate(l.timestamp) >= todayStart);
             if (weightLogged) {
-                done.push(completedItem('Weigh In', `${weightLogged.weight} lbs`, true));
+                done.push(completedItem('Weigh In', `${weightLogged.weight} lbs`, true, `undoLog('weight_logs','${weightLogged.id}')`));
             } else {
                 active.push(`
                     <div class="flex items-center gap-3 p-3 bg-white rounded-xl border border-slate-200 shadow-sm">
@@ -433,7 +435,7 @@
                 const snackLog = currentSnackLogs.find(l => l.date === dateStr && l.slot === slot);
                 if (snackLog) {
                     const sCal = snackLog.cal ?? SNACK_OPTIONS.find(s => s.name === snackLog.food)?.cal;
-                    done.push(completedItem(`Snack ${slot}`, sCal != null ? `${snackLog.food} · ${sCal} cal` : snackLog.food, true));
+                    done.push(completedItem(`Snack ${slot}`, sCal != null ? `${snackLog.food} · ${sCal} cal` : snackLog.food, true, `undoLog('snack_logs','${snackLog.id}')`));
                 } else {
                     const btns = SNACK_OPTIONS.map(s =>
                         `<button onclick="saveSnackLog(${slot},'${s.name}')" class="px-2.5 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors whitespace-nowrap">${s.name}</button>`
@@ -452,7 +454,7 @@
                 const mealLog = currentMealLogs.find(l => l.date === dateStr && l.meal === m.name);
                 if (mealLog) {
                     const val = mealLog.followed ? 'On plan' : (mealLog.notes ? `Off plan · ${mealLog.notes}` : 'Off plan');
-                    done.push(completedItem(m.name, val, mealLog.followed));
+                    done.push(completedItem(m.name, val, mealLog.followed, `undoLog('meal_logs','${mealLog.id}')`));
                 } else if (offPlanPendingMeal === m.name) {
                     active.push(`
                         <div class="p-3 bg-orange-50 border border-orange-200 rounded-xl">
@@ -496,7 +498,7 @@
                 const choiceLabel = eveningDrinkLog.choice === 'shake' ? 'Protein Shake · 300 cal'
                                   : eveningDrinkLog.choice === 'latte' ? 'Vanilla Latte · 107 cal'
                                   : 'Skipped';
-                done.push(completedItem('Evening Drink', choiceLabel, eveningDrinkLog.choice !== 'skip'));
+                done.push(completedItem('Evening Drink', choiceLabel, eveningDrinkLog.choice !== 'skip', `undoLog('meal_logs','${eveningDrinkLog.id}')`));
             } else {
                 const drinkBtns = [
                     `<button onclick="saveEveningDrink('shake')" class="px-2.5 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors whitespace-nowrap">Protein Shake</button>`,
@@ -517,7 +519,7 @@
                 done.push(`<div class="p-3 bg-orange-50 rounded-xl border border-orange-200">
                     <p class="text-sm font-semibold text-orange-700 mb-1">Unplanned · +${extraTotal} cal</p>
                     <div class="flex flex-wrap gap-1.5">
-                        ${todayExtras.map(e => `<span class="text-xs bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full">${e.note ? escapeHtml(e.note) + ' · ' : ''}${e.calories} cal</span>`).join('')}
+                        ${todayExtras.map(e => `<span class="inline-flex items-center gap-1 text-xs bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full">${e.note ? escapeHtml(e.note) + ' · ' : ''}${e.calories} cal<button onclick="undoLog('extra_cal_logs','${e.id}')" class="ml-0.5 text-orange-400 hover:text-orange-700 leading-none transition-colors">×</button></span>`).join('')}
                     </div>
                 </div>`);
             }
@@ -536,7 +538,11 @@
             if (workoutLog) {
                 const wtLabels = { lift_walk: 'Lift + Walk', walk: 'Walk', rest: 'Rest' };
                 const wtOk = workoutLog.workoutType !== 'rest';
-                done.push(completedItem('Workout', wtLabels[workoutLog.workoutType] ?? workoutLog.workoutType, wtOk));
+                if (workoutLog.workoutType === 'lift_walk') _liftEditCache[workoutLog.id] = workoutLog.exercises || [];
+                const editFn = workoutLog.workoutType === 'lift_walk'
+                    ? `editLiftLog('${workoutLog.id}')`
+                    : `undoLog('workout_checks','${workoutLog.id}')`;
+                done.push(completedItem('Workout', wtLabels[workoutLog.workoutType] ?? workoutLog.workoutType, wtOk, editFn));
             } else if (liftFormOpen) {
                 const card = renderLiftForm();
                 if (hour >= 17) active.push(card);
@@ -593,6 +599,26 @@
             renderTodayTab();
             setInterval(() => renderTodayTab(), 60000);
         }
+
+        const _liftEditCache = {};
+
+        window.undoLog = async (col, docId) => {
+            try { await deleteDoc(doc(db, col, docId)); }
+            catch(e) { showToast('DB Error: ' + e.message); }
+        };
+
+        window.editLiftLog = async (docId) => {
+            const exercises = _liftEditCache[docId] || [];
+            exercises.forEach(ex => {
+                if ('dist'   in ex) { liftFormValues[`${ex.id}_dist`]   = ex.dist; }
+                else if ('dur' in ex) { liftFormValues[`${ex.id}_sets`] = ex.sets; liftFormValues[`${ex.id}_dur`]  = ex.dur; }
+                else if ('weight' in ex) { liftFormValues[`${ex.id}_sets`] = ex.sets; liftFormValues[`${ex.id}_reps`] = ex.reps; liftFormValues[`${ex.id}_weight`] = ex.weight; }
+                else { liftFormValues[`${ex.id}_sets`] = ex.sets; liftFormValues[`${ex.id}_reps`] = ex.reps; }
+            });
+            liftFormOpen = true;
+            try { await deleteDoc(doc(db, 'workout_checks', docId)); }
+            catch(e) { showToast('DB Error: ' + e.message); }
+        };
 
         window.openLiftForm  = () => { liftFormOpen = true;  renderTodayTab(); };
         window.closeLiftForm = () => { liftFormOpen = false; liftFormValues = {}; renderTodayTab(); };
