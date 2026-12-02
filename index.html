@@ -1053,6 +1053,43 @@
                 });
             }
 
+            // ── Calorie summary ──
+            const MEAL_CALS_M  = { 'Breakfast': 680, 'Lunch': 550, 'Dinner': 525 };
+            const DRINK_CALS_M = { shake: 300, latte: 107, skip: 0 };
+            const SNACK_CAL_M  = Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s.cal]));
+            const tdee         = LIFT_DAYS.has(dow) ? 2900 : dow === 2 ? 2500 : 2750;
+
+            let calsIn = 0;
+            currentMealLogs.filter(ml => ml.date === dateStr).forEach(ml => {
+                calsIn += ml.meal === 'After-dinner shake'
+                    ? (DRINK_CALS_M[ml.choice] ?? 300)
+                    : (MEAL_CALS_M[ml.meal] ?? 0);
+            });
+            currentSnackLogs.filter(sl => sl.date === dateStr).forEach(sl => { calsIn += SNACK_CAL_M[sl.food] ?? 0; });
+            currentExtraCals.filter(e => e.date === dateStr).forEach(e => { calsIn += e.calories || 0; });
+
+            if (calsIn > 0) {
+                const net      = calsIn - tdee;
+                const netLabel = (net > 0 ? '+' : '') + net;
+                const netColor = net <= 0 ? 'text-emerald-600' : 'text-rose-500';
+                const barPct   = Math.min(100, Math.round(calsIn / tdee * 100));
+                const barColor = net <= 0 ? 'bg-emerald-400' : 'bg-rose-400';
+                rows.unshift(`
+                    <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 mb-1">
+                        <div class="flex justify-between items-baseline mb-2">
+                            <span class="text-xs font-bold text-slate-500 uppercase tracking-wide">Calories</span>
+                            <span class="text-xs font-bold ${netColor}">${netLabel} cal (${net <= 0 ? 'deficit' : 'surplus'})</span>
+                        </div>
+                        <div class="flex justify-between text-xs text-slate-500 mb-1.5">
+                            <span>Consumed <span class="font-semibold text-slate-700">${calsIn}</span></span>
+                            <span>Burned <span class="font-semibold text-slate-700">${tdee}</span></span>
+                        </div>
+                        <div class="w-full bg-slate-200 rounded-full h-2">
+                            <div class="${barColor} h-2 rounded-full transition-all" style="width:${barPct}%"></div>
+                        </div>
+                    </div>`);
+            }
+
             if (rows.length === 0) rows.push('<p class="text-sm text-slate-400 italic text-center py-4">Nothing recorded for this day.</p>');
             document.getElementById('dayModalBody').innerHTML = rows.join('');
             document.getElementById('dayModal').classList.remove('hidden');
