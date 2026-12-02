@@ -453,7 +453,7 @@
                 if (m.name === 'After-dinner shake') return; // handled separately below
                 const mealLog = currentMealLogs.find(l => l.date === dateStr && l.meal === m.name);
                 if (mealLog) {
-                    const val = mealLog.followed ? 'On plan' : (mealLog.notes ? `Off plan · ${mealLog.notes}` : 'Off plan');
+                    const val = mealLog.followed ? `On plan · ${m.cal} cal` : (mealLog.notes ? `Off plan · ${mealLog.notes}` : 'Off plan');
                     done.push(completedItem(m.name, val, mealLog.followed, `undoLog('meal_logs','${mealLog.id}')`));
                 } else if (offPlanPendingMeal === m.name) {
                     active.push(`
@@ -498,7 +498,7 @@
                 const choiceLabel = eveningDrinkLog.choice === 'shake' ? 'Protein Shake · 300 cal'
                                   : eveningDrinkLog.choice === 'latte' ? 'Vanilla Latte · 107 cal'
                                   : 'Skipped';
-                done.push(completedItem('Evening Drink', choiceLabel, eveningDrinkLog.choice !== 'skip', `undoLog('meal_logs','${eveningDrinkLog.id}')`));
+                done.push(completedItem('Evening Drink', choiceLabel, true, `undoLog('meal_logs','${eveningDrinkLog.id}')`));
             } else {
                 const drinkBtns = [
                     `<button onclick="saveEveningDrink('shake')" class="px-2.5 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors whitespace-nowrap">Protein Shake</button>`,
@@ -537,7 +537,7 @@
             const workoutLog = currentLogs.find(l => l.type === 'workout_session' && l.date === dateStr);
             if (workoutLog) {
                 const wtLabels = { lift_walk: 'Lift + Walk', walk: 'Walk', rest: 'Rest' };
-                const wtOk = workoutLog.workoutType !== 'rest';
+                const wtOk = true;
                 if (workoutLog.workoutType === 'lift_walk') _liftEditCache[workoutLog.id] = workoutLog.exercises || [];
                 const editFn = workoutLog.workoutType === 'lift_walk'
                     ? `editLiftLog('${workoutLog.id}')`
