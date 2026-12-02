@@ -20,6 +20,7 @@ const SNACK_OPTIONS = [
     { name: 'Carrots',      cal: 25,  protein: 1  },
     { name: 'Cheese Stick', cal: 80,  protein: 7  },
     { name: 'Greek Yogurt', cal: 110, protein: 11 },
+    { name: '10 Almonds',   cal: 70,  protein: 3  },
 ];
 const SNACK_CAL_ALL     = { ...Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s.cal])),     '1 Oreo': 53 };
 const SNACK_PROTEIN_ALL = { ...Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s.protein])), '1 Oreo': 0  };
