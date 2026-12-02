@@ -97,9 +97,9 @@
                             </tr>
                             <tr>
                                 <td class="py-2 font-medium text-slate-800 whitespace-nowrap pr-2">Dinner</td>
-                                <td class="py-2 pr-2">1 cup white rice, ½ chicken breast</td>
-                                <td class="py-2 text-right whitespace-nowrap pr-2">~500</td>
-                                <td class="py-2 text-right whitespace-nowrap">~40g</td>
+                                <td class="py-2 pr-2">1 cup white rice, ½ chicken breast, ½ cup broccoli</td>
+                                <td class="py-2 text-right whitespace-nowrap pr-2">~525</td>
+                                <td class="py-2 text-right whitespace-nowrap">~42g</td>
                             </tr>
                             <tr>
                                 <td class="py-2 font-medium text-slate-800 whitespace-nowrap pr-2" rowspan="2">Evening Drink</td>
@@ -271,7 +271,7 @@
         const MEALS = [
             { name: 'Breakfast',        what: '3–4 eggs, smoked salmon, 1 fruit, 1 cup roast veg', cal: '~680', protein: '~45g', start: 6,  end: 11 },
             { name: 'Lunch',            what: 'Big salad + 6–8 oz protein (fish, chicken…)',        cal: '~550', protein: '~50g', start: 11, end: 17 },
-            { name: 'Dinner',           what: '1 cup white rice, ½ chicken breast',                 cal: '~500', protein: '~40g', start: 17, end: 21 },
+            { name: 'Dinner',           what: '1 cup white rice, ½ chicken breast, ½ cup broccoli', cal: '~525', protein: '~42g', start: 17, end: 21 },
             { name: 'After-dinner shake', what: '1.5 cups 2% milk + 1 scoop ON protein',            cal: '300',  protein: '36g',  start: 21, end: 24 }
         ];
 
@@ -850,7 +850,7 @@
             for (let i = 1; i <= daysInMonth; i++) daysData[i] = { calsIn: 0, hasLog: false, dietBreak: false };
 
             // Calorie lookup tables
-            const MEAL_CALS   = { 'Breakfast': 680, 'Lunch': 550, 'Dinner': 500 };
+            const MEAL_CALS   = { 'Breakfast': 680, 'Lunch': 550, 'Dinner': 525 };
             const DRINK_CALS  = { shake: 300, latte: 107, skip: 0 };
             const SNACK_CAL_MAP = Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s.cal]));
             // TDEE estimates: Lift 2800, Cardio 2600, Rest 2400
