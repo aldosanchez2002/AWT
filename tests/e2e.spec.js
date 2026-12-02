@@ -65,7 +65,7 @@ test('Plan tab shows all four meal sections', async ({ page }) => {
     await expect(plan.getByText('Breakfast')).toBeVisible();
     await expect(plan.getByText('Lunch')).toBeVisible();
     await expect(plan.getByText('Dinner')).toBeVisible();
-    await expect(plan.getByText('Optimal Drink')).toBeVisible();
+    await expect(plan.getByText('Daily Drink')).toBeVisible();
 });
 
 test('Plan tab shows workout schedule days', async ({ page }) => {
