@@ -661,12 +661,11 @@
             const workoutLog = currentLogs.find(l => l.type === 'workout_session' && l.date === dateStr);
             if (workoutLog) {
                 const wtLabels = { lift_walk: 'Lift + Walk', walk: 'Walk', rest: 'Rest' };
-                const wtOk = true;
                 if (workoutLog.workoutType === 'lift_walk') _liftEditCache[workoutLog.id] = workoutLog.exercises || [];
                 const editFn = workoutLog.workoutType === 'lift_walk'
                     ? `editLiftLog('${workoutLog.id}')`
                     : `undoLog('workout_checks','${workoutLog.id}')`;
-                done.push(completedItem('Workout', wtLabels[workoutLog.workoutType] ?? workoutLog.workoutType, wtOk, editFn));
+                done.push(completedItem('Workout', wtLabels[workoutLog.workoutType] ?? workoutLog.workoutType, true, editFn));
             } else if (liftFormOpen) {
                 const card = renderLiftForm();
                 if (hour >= 17) active.push(card);
@@ -716,9 +715,7 @@
             if (prevExtraNote && document.getElementById('extraCalNote'))   document.getElementById('extraCalNote').value   = prevExtraNote;
             if (prevExtraAmt  && document.getElementById('extraCalAmount')) document.getElementById('extraCalAmount').value = prevExtraAmt;
 
-            const todayDow  = now.getDay();
-            const todayTdee = LIFT_DAYS.has(todayDow) ? 2900 : todayDow === 2 ? 2500 : 2750;
-            renderTodayStats(dateStr, todayTdee);
+            renderTodayStats(dateStr, getTDEE(now.getDay()));
         }
 
         // ── App init ───────────────────────────────────────────────
@@ -778,14 +775,13 @@
 
         window.saveWorkoutType = async (workoutType) => {
             if (!currentUser) return;
-            const now     = new Date();
-            const dateStr = `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`;
+            const dateStr = todayStr();
             const docId   = `${currentUser.uid}_${dateStr}_workout_session`;
             const labels  = { walk: 'Walk logged!', rest: 'Rest day logged.' };
-            try {
+            await dbOp(async () => {
                 await setDoc(doc(db, 'workout_checks', docId), { workoutType, date: dateStr, type: 'workout_session', userId: currentUser.uid, timestamp: serverTimestamp() });
                 showToast(labels[workoutType] ?? 'Workout logged!');
-            } catch(e) { showToast('DB Error: ' + e.message); }
+            });
         };
 
         // ── Weight Trend Chart ────────────────────────────────────
