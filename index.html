@@ -586,6 +586,11 @@
                                 <input type="number" id="offPlanCal" value="1500" min="0"
                                     class="flex-1 p-2 border border-slate-300 rounded-lg bg-white text-sm text-center focus:outline-none focus:ring-2 focus:ring-orange-300">
                             </div>
+                            <div class="flex items-center gap-2 mb-2">
+                                <label class="text-xs text-slate-500 shrink-0">Est. protein (g)</label>
+                                <input type="number" id="offPlanProtein" value="0" min="0"
+                                    class="flex-1 p-2 border border-slate-300 rounded-lg bg-white text-sm text-center focus:outline-none focus:ring-2 focus:ring-orange-300">
+                            </div>
                             <div class="flex gap-2">
                                 <button onclick="saveOffPlanMeal('${m.name}')" class="flex-1 py-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold rounded-lg transition-colors">Save</button>
                                 <button onclick="skipOffPlanNote('${m.name}')" class="flex-1 py-1.5 border border-slate-200 text-slate-500 text-xs font-semibold rounded-lg hover:bg-slate-100 transition-colors">Skip note</button>
@@ -695,8 +700,9 @@
             // Preserve any in-progress input values across re-render
             const prevSleep      = document.getElementById('sleepInput')?.value;
             const prevWeight     = document.getElementById('weightInput')?.value;
-            const prevOffPlan    = document.getElementById('offPlanInput')?.value;
-            const prevOffPlanCal = document.getElementById('offPlanCal')?.value;
+            const prevOffPlan        = document.getElementById('offPlanInput')?.value;
+            const prevOffPlanCal     = document.getElementById('offPlanCal')?.value;
+            const prevOffPlanProtein = document.getElementById('offPlanProtein')?.value;
             const prevExtraNote  = document.getElementById('extraCalNote')?.value;
             const prevExtraAmt   = document.getElementById('extraCalAmount')?.value;
 
@@ -710,8 +716,9 @@
 
             if (prevSleep     && document.getElementById('sleepInput'))     document.getElementById('sleepInput').value     = prevSleep;
             if (prevWeight    && document.getElementById('weightInput'))    document.getElementById('weightInput').value    = prevWeight;
-            if (prevOffPlan    && document.getElementById('offPlanInput'))   document.getElementById('offPlanInput').value    = prevOffPlan;
-            if (prevOffPlanCal && document.getElementById('offPlanCal'))     document.getElementById('offPlanCal').value      = prevOffPlanCal;
+            if (prevOffPlan        && document.getElementById('offPlanInput'))    document.getElementById('offPlanInput').value    = prevOffPlan;
+            if (prevOffPlanCal     && document.getElementById('offPlanCal'))      document.getElementById('offPlanCal').value      = prevOffPlanCal;
+            if (prevOffPlanProtein && document.getElementById('offPlanProtein'))  document.getElementById('offPlanProtein').value  = prevOffPlanProtein;
             if (prevExtraNote && document.getElementById('extraCalNote'))   document.getElementById('extraCalNote').value   = prevExtraNote;
             if (prevExtraAmt  && document.getElementById('extraCalAmount')) document.getElementById('extraCalAmount').value = prevExtraAmt;
 
@@ -982,22 +989,24 @@
             unsubscribers.push(onSnapshot(q('extra_cal_logs'), s => { extraCalLogs     = s.docs.map(d => ({id: d.id, type: 'extra_cal',     ...d.data()})); refresh(); }));
         }
 
-        window.saveMealLog = async (mealName, followed, notes = '', cal = null) => {
+        window.saveMealLog = async (mealName, followed, notes = '', cal = null, protein = null) => {
             if (!currentUser) return;
             const dateStr = todayStr();
             const docId   = `${currentUser.uid}_${dateStr}_${mealName.replace(/\s+/g,'_')}`;
             const data    = { meal: mealName, date: dateStr, followed, notes, userId: currentUser.uid, timestamp: serverTimestamp() };
-            if (cal != null) data.cal = cal;
+            if (cal     != null) data.cal     = cal;
+            if (protein != null) data.protein = protein;
             await dbOp(() => setDoc(doc(db, 'meal_logs', docId), data));
         };
 
         window.startOffPlanEntry = (mealName) => { offPlanPendingMeal = mealName; renderTodayTab(); };
 
         window.saveOffPlanMeal = async (mealName) => {
-            const notes = document.getElementById('offPlanInput')?.value.trim() ?? '';
-            const cal   = parseInt(document.getElementById('offPlanCal')?.value) || 1500;
+            const notes   = document.getElementById('offPlanInput')?.value.trim() ?? '';
+            const cal     = parseInt(document.getElementById('offPlanCal')?.value) || 1500;
+            const protein = parseInt(document.getElementById('offPlanProtein')?.value) || 0;
             offPlanPendingMeal = null;
-            await saveMealLog(mealName, false, notes, cal);
+            await saveMealLog(mealName, false, notes, cal, protein || null);
         };
 
         window.skipOffPlanNote = async (mealName) => {
