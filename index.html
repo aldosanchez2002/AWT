@@ -103,7 +103,7 @@
                     </div>
 
                     <div class="border border-slate-100 rounded-xl p-3">
-                        <p class="text-sm font-semibold text-slate-800 mb-2">Evening Drink <span class="text-xs font-normal text-slate-400">(pick one)</span></p>
+                        <p class="text-sm font-semibold text-slate-800 mb-2">Optimal Drink <span class="text-xs font-normal text-slate-400">(pick one)</span></p>
                         <div class="space-y-1.5">
                             <div class="flex justify-between items-center">
                                 <span class="text-xs text-slate-600">Protein Shake · 1.5 cups 2% milk + 1 scoop ON</span>
@@ -647,13 +647,13 @@
                 }
             });
 
-            // ── Evening Drink — pick any time ──
+            // ── Optimal Drink — pick any time ──
             const eveningDrinkLog = currentMealLogs.find(l => l.date === dateStr && l.meal === 'After-dinner shake');
             if (eveningDrinkLog) {
                 const choiceLabel = eveningDrinkLog.choice === 'shake' ? 'Protein Shake · 300 cal'
                                   : eveningDrinkLog.choice === 'latte' ? 'Vanilla Latte · 107 cal'
                                   : 'Skipped';
-                done.push(completedItem('Evening Drink', choiceLabel, true, `undoLog('meal_logs','${eveningDrinkLog.id}')`));
+                done.push(completedItem('Optimal Drink', choiceLabel, true, `undoLog('meal_logs','${eveningDrinkLog.id}')`));
             } else {
                 const drinkBtns = [
                     `<button onclick="saveEveningDrink('shake')" class="px-2.5 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors whitespace-nowrap">Protein Shake</button>`,
@@ -662,7 +662,7 @@
                 ].join('');
                 active.push(`
                     <div class="p-3 bg-white rounded-xl border border-slate-200 shadow-sm">
-                        <p class="text-sm font-semibold text-slate-800 mb-2">Evening Drink</p>
+                        <p class="text-sm font-semibold text-slate-800 mb-2">Optimal Drink</p>
                         <div class="flex flex-wrap gap-2">${drinkBtns}</div>
                     </div>`);
             }
@@ -1064,7 +1064,7 @@
             const now = new Date();
             const dateStr = `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`;
             const docId   = `${currentUser.uid}_${dateStr}_After-dinner_shake`;
-            const labels  = { shake: 'Protein Shake logged!', latte: 'Vanilla Latte logged!', skip: 'Evening drink skipped.' };
+            const labels  = { shake: 'Protein Shake logged!', latte: 'Vanilla Latte logged!', skip: 'Optimal drink skipped.' };
             try {
                 await setDoc(doc(db, 'meal_logs', docId), { meal: 'After-dinner shake', choice, date: dateStr, followed: choice === 'shake', notes: '', userId: currentUser.uid, timestamp: serverTimestamp() });
                 showToast(labels[choice] || 'Logged!');
@@ -1255,7 +1255,7 @@
                     const drinkCal = DRINK_CALS_M[choice] ?? 0;
                     const drinkLabel = choice === 'shake' ? 'Protein Shake' : choice === 'latte' ? 'Vanilla Latte' : 'Skipped';
                     const drinkVal = drinkCal > 0 ? `${drinkLabel} · ${drinkCal} cal` : drinkLabel;
-                    addRow('Evening Drink', drinkVal, true);
+                    addRow('Optimal Drink', drinkVal, true);
                 } else {
                     const mCal = MEAL_CALS_M[m.name] ?? 0;
                     const mStatus = ml.followed ? 'On plan' : 'Off plan';
