@@ -871,9 +871,8 @@
                 if (!ml.date) return;
                 const [y, m2, d2] = ml.date.split('-').map(Number);
                 if (y !== year || m2 - 1 !== month) return;
-                const cal = ml.meal === 'After-dinner shake'
-                    ? (DRINK_CALS[ml.choice] ?? 300)
-                    : (MEAL_CALS[ml.meal] ?? 0);
+                const choice = ml.meal === 'After-dinner shake' ? (ml.choice ?? (ml.followed ? 'shake' : 'skip')) : null;
+                const cal = choice !== null ? (DRINK_CALS[choice] ?? 0) : (MEAL_CALS[ml.meal] ?? 0);
                 daysData[d2].calsIn += cal;
                 daysData[d2].hasLog = true;
             });
@@ -1020,10 +1019,11 @@
                 const ml = currentMealLogs.find(l => l.date === dateStr && l.meal === m.name);
                 if (!ml) return;
                 if (m.name === 'After-dinner shake') {
-                    const drinkCal = DRINK_CALS_M[ml.choice] ?? 0;
-                    const drinkLabel = ml.choice === 'shake' ? 'Protein Shake' : ml.choice === 'latte' ? 'Vanilla Latte' : 'Skipped';
+                    const choice = ml.choice ?? (ml.followed ? 'shake' : 'skip');
+                    const drinkCal = DRINK_CALS_M[choice] ?? 0;
+                    const drinkLabel = choice === 'shake' ? 'Protein Shake' : choice === 'latte' ? 'Vanilla Latte' : 'Skipped';
                     const drinkVal = drinkCal > 0 ? `${drinkLabel} · ${drinkCal} cal` : drinkLabel;
-                    addRow('Evening Drink', drinkVal, ml.choice !== 'skip');
+                    addRow('Evening Drink', drinkVal, choice !== 'skip');
                 } else {
                     const mCal = MEAL_CALS_M[m.name] ?? 0;
                     const mStatus = ml.followed ? 'On plan' : 'Off plan';
@@ -1069,9 +1069,12 @@
             // ── Calorie summary ──
             let calsIn = 0;
             currentMealLogs.filter(ml => ml.date === dateStr).forEach(ml => {
-                calsIn += ml.meal === 'After-dinner shake'
-                    ? (DRINK_CALS_M[ml.choice] ?? 300)
-                    : (MEAL_CALS_M[ml.meal] ?? 0);
+                if (ml.meal === 'After-dinner shake') {
+                    const choice = ml.choice ?? (ml.followed ? 'shake' : 'skip');
+                    calsIn += DRINK_CALS_M[choice] ?? 0;
+                } else {
+                    calsIn += MEAL_CALS_M[ml.meal] ?? 0;
+                }
             });
             currentSnackLogs.filter(sl => sl.date === dateStr).forEach(sl => { calsIn += SNACK_CAL_M[sl.food] ?? 0; });
             currentExtraCals.filter(e => e.date === dateStr).forEach(e => { calsIn += e.calories || 0; });
