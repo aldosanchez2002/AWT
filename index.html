@@ -299,6 +299,8 @@
             { name: 'Cheese Stick', cal: 80,  protein: 7  },
             { name: 'Greek Yogurt', cal: 110, protein: 11 },
         ];
+        // includes removed options so historical logs still show calories
+        const SNACK_CAL_ALL = { ...Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s.cal])), '1 Oreo': 53 };
         let offPlanPendingMeal = null;
 
         const getLogDate = (ts) => {
@@ -434,7 +436,7 @@
             [1, 2].forEach(slot => {
                 const snackLog = currentSnackLogs.find(l => l.date === dateStr && l.slot === slot);
                 if (snackLog) {
-                    const sCal = snackLog.cal ?? SNACK_OPTIONS.find(s => s.name === snackLog.food)?.cal;
+                    const sCal = snackLog.cal ?? SNACK_CAL_ALL[snackLog.food];
                     done.push(completedItem(`Snack ${slot}`, sCal != null ? `${snackLog.food} · ${sCal} cal` : snackLog.food, true, `undoLog('snack_logs','${snackLog.id}')`));
                 } else {
                     const btns = SNACK_OPTIONS.map(s =>
@@ -934,7 +936,7 @@
             // Calorie lookup tables
             const MEAL_CALS   = { 'Breakfast': 680, 'Lunch': 550, 'Dinner': 525 };
             const DRINK_CALS  = { shake: 300, latte: 107, skip: 0 };
-            const SNACK_CAL_MAP = Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s.cal]));
+            const SNACK_CAL_MAP = SNACK_CAL_ALL;
             // TDEE estimates: Lift 2800, Cardio 2600, Rest 2400
             const getTDEE = dow => LIFT_DAYS.has(dow) ? 2900 : dow === 2 ? 2500 : 2750;
 
@@ -1061,7 +1063,7 @@
 
             const MEAL_CALS_M  = { 'Breakfast': 680, 'Lunch': 550, 'Dinner': 525 };
             const DRINK_CALS_M = { shake: 300, latte: 107, skip: 0 };
-            const SNACK_CAL_M  = { ...Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s.cal])), '1 Oreo': 53 };
+            const SNACK_CAL_M  = SNACK_CAL_ALL;
             const tdee         = LIFT_DAYS.has(dow) ? 2900 : dow === 2 ? 2500 : 2750;
 
             const rows = [];
