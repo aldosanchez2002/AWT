@@ -7,7 +7,7 @@ export default defineConfig({
     use: {
         baseURL: 'http://localhost:8787',
         headless: true,
-        launchOptions: { executablePath: '/opt/pw-browsers/chromium' },
+        launchOptions: { executablePath: process.env.CI ? undefined : '/opt/pw-browsers/chromium' },
     },
     webServer: {
         command: 'python3 -m http.server 8787',

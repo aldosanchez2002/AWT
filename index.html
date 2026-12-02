@@ -131,6 +131,10 @@
                                 <span class="text-xs text-slate-600">Greek Yogurt</span>
                                 <span class="text-xs text-slate-400">110 cal · 11g</span>
                             </div>
+                            <div class="flex justify-between items-center">
+                                <span class="text-xs text-slate-600">10 Almonds</span>
+                                <span class="text-xs text-slate-400">70 cal · 3g</span>
+                            </div>
                         </div>
                     </div>
 
@@ -202,7 +206,7 @@
                         <h2 class="text-lg font-semibold text-slate-800 w-32 text-center" id="calendarMonthLabel">Calendar</h2>
                         <button onclick="changeMonth(1)" aria-label="Next month" class="p-1.5 hover:bg-slate-100 rounded text-slate-600 transition-colors">&rarr;</button>
                     </div>
-                    <button onclick="resetCalendar()" class="text-xs text-slate-500 hover:text-slate-800 underline">Today</button>
+                    <button onclick="resetCalendar()" aria-label="Go to today" class="text-xs text-slate-500 hover:text-slate-800 underline">Today</button>
                 </div>
                 <div class="grid grid-cols-7 gap-1 text-center text-xs font-medium text-slate-500 mb-2">
                     <div>Su</div><div>Mo</div><div>Tu</div><div>We</div><div>Th</div><div>Fr</div><div>Sa</div>
@@ -308,7 +312,8 @@
         const MEAL_CALS  = { 'Breakfast': 680, 'Lunch': 550, 'Dinner': 525 };
         const DRINK_CALS = { shake: 300, latte: 107, skip: 0 };
         const getTDEE    = dow => LIFT_DAYS.has(dow) ? 2900 : dow === 2 ? 2500 : 2750;
-        const todayStr   = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}`; };
+        const padDate    = s => { if (!s) return s; const [y,m,d] = s.split('-').map(Number); return `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`; };
+        const todayStr   = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
         const dbOp       = async (fn) => { try { await fn(); } catch(e) { showToast('DB Error: ' + e.message); } };
         const calcDayTotals = (dateStr) => {
             let calsIn = 0, proteinIn = 0;
@@ -415,35 +420,47 @@
             // Week: Sun–Sat containing today
             const weekStart = new Date(today); weekStart.setDate(today.getDate() - today.getDay());
             const days = Array.from({length: 7}, (_, i) => { const d = new Date(weekStart); d.setDate(weekStart.getDate() + i); return d; });
-            const fmt  = d => `${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}`;
+            const fmt  = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
             const weekDates = new Set(days.map(fmt));
             // Meal adherence
             let mealsOnPlan = 0, mealsLogged = 0;
             currentMealLogs.filter(ml => weekDates.has(ml.date) && ml.meal !== 'After-dinner shake').forEach(ml => { mealsLogged++; if (ml.followed) mealsOnPlan++; });
-            // Avg deficit
-            const dailyNets = [];
+            // Avg deficit + avg protein
+            const dailyNets = [], dailyProteins = [];
             days.forEach(d => {
                 if (d > today) return;
-                const { calsIn } = calcDayTotals(fmt(d));
-                if (calsIn === 0) return;
-                dailyNets.push(calsIn - getTDEE(d.getDay()));
+                const { calsIn, proteinIn } = calcDayTotals(fmt(d));
+                if (calsIn === 0 && proteinIn === 0) return;
+                if (calsIn > 0) dailyNets.push(calsIn - getTDEE(d.getDay()));
+                if (proteinIn > 0) dailyProteins.push(proteinIn);
             });
             const avgNet = dailyNets.length ? Math.round(dailyNets.reduce((a,b)=>a+b,0)/dailyNets.length) : null;
+            const avgProtein = dailyProteins.length ? Math.round(dailyProteins.reduce((a,b)=>a+b,0)/dailyProteins.length) : null;
+            // Protein streak (consecutive days ≥160g going back from today)
+            let proteinStreak = 0;
+            const checkDate = new Date(today);
+            for (let i = 0; i < 90; i++) {
+                const { proteinIn } = calcDayTotals(fmt(checkDate));
+                if (proteinIn < 160) break;
+                proteinStreak++;
+                checkDate.setDate(checkDate.getDate() - 1);
+            }
             // Workouts
             const wLogs = currentLogs.filter(l => l.type === 'workout_session' && weekDates.has(l.date));
             const liftDays = wLogs.filter(w => w.workoutType === 'lift_walk').length;
             const walkDays = wLogs.filter(w => w.workoutType === 'walk').length;
             const restDays = wLogs.filter(w => w.workoutType === 'rest').length;
             // Sleep
-            const sleepLogs = currentLogs.filter(l => l.type === 'sleep' && weekDates.has(fmt(getLogDate(l.timestamp))));
+            const sleepLogs = currentLogs.filter(l => l.type === 'sleep' && weekDates.has(l.date ?? fmt(getLogDate(l.timestamp))));
             const avgSleep = sleepLogs.length ? (sleepLogs.reduce((s,l)=>s+l.hours,0)/sleepLogs.length).toFixed(1) : null;
             if (mealsLogged === 0 && wLogs.length === 0 && !avgSleep) { el.innerHTML = ''; return; }
             const netColor = avgNet == null ? 'text-slate-400' : avgNet <= 0 ? 'text-emerald-600' : 'text-rose-500';
             const netLabel = avgNet == null ? '—' : (avgNet > 0 ? '+' : '') + avgNet + ' cal';
-            const tile = (label, val, sub) => `
+            const streakColor = proteinStreak >= 3 ? 'text-emerald-600' : 'text-slate-800';
+            const tile = (label, val, sub, valColor) => `
                 <div class="bg-slate-50 rounded-xl p-3 border border-slate-100 flex flex-col">
                     <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider leading-tight">${label}</span>
-                    <span class="text-lg font-black text-slate-800 mt-0.5">${val}</span>
+                    <span class="text-lg font-black ${valColor || 'text-slate-800'} mt-0.5">${val}</span>
                     ${sub ? `<span class="text-[10px] text-slate-400 mt-0.5">${sub}</span>` : ''}
                 </div>`;
             const weekLabel = `${days[0].toLocaleDateString('en-US',{month:'short',day:'numeric'})} – ${days[6].toLocaleDateString('en-US',{month:'short',day:'numeric'})}`;
@@ -458,6 +475,8 @@
                             <span class="text-lg font-black ${netColor} mt-0.5">${netLabel}</span>
                             <span class="text-[10px] text-slate-400 mt-0.5">${dailyNets.length} days tracked</span>
                         </div>
+                        ${tile('Avg protein', avgProtein ? `${avgProtein}g` : '—', avgProtein ? `${dailyProteins.length} days tracked` : 'nothing logged')}
+                        ${tile('Protein streak', proteinStreak ? `${proteinStreak}d` : '—', proteinStreak ? '≥160g days in a row' : 'no streak yet', streakColor)}
                         ${tile('Workouts', wLogs.length ? `${liftDays}L · ${walkDays}W · ${restDays}R` : '—', wLogs.length ? 'lift · walk · rest' : 'nothing logged')}
                         ${tile('Avg sleep', avgSleep ? `${avgSleep} hrs` : '—', avgSleep ? `${sleepLogs.length} nights` : 'nothing logged')}
                     </div>
@@ -495,7 +514,7 @@
         function renderTodayTab() {
             const now        = new Date();
             const hour       = now.getHours();
-            const dateStr    = `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`;
+            const dateStr    = todayStr();
             const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
             // Date/time header
@@ -514,13 +533,13 @@
             const fmt    = h => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
             const active = [], future = [], done = [];
 
-            // ── Sleep — always actionable until logged ──
-            const sleepLogged = currentLogs.find(l => l.type === 'sleep' && getLogDate(l.timestamp) >= todayStart);
+            // ── Sleep — morning until logged or noon ──
+            const sleepLogged = currentLogs.find(l => l.type === 'sleep' && l.date === dateStr);
             if (sleepLogged) {
                 const sleepOk = sleepLogged.hours >= 7;
                 done.push(completedItem('Sleep', `${sleepLogged.hours} hrs${sleepOk ? '' : ' ⚠ under 7h'}`, sleepOk, `undoLog('sleep_logs','${sleepLogged.id}')`));
             } else {
-                active.push(`
+                const sleepCard = `
                     <div class="flex items-center gap-3 p-3 bg-white rounded-xl border border-slate-200 shadow-sm">
                         <div class="flex-1 min-w-0">
                             <p class="text-sm font-semibold text-slate-800">Sleep</p>
@@ -529,15 +548,16 @@
                         <input type="number" id="sleepInput" min="0" max="24" step="0.1" placeholder="hrs" aria-label="Hours slept"
                             class="w-16 p-2 border border-slate-300 rounded-lg bg-slate-50 text-center text-sm focus:outline-none focus:ring-2 focus:ring-blue-400">
                         <button onclick="saveSleepLog()" class="px-3 py-2 bg-blue-500 hover:bg-blue-600 text-white text-sm font-medium rounded-lg transition-colors">Save</button>
-                    </div>`);
+                    </div>`;
+                if (hour < 12) active.push(sleepCard); else future.push(sleepCard);
             }
 
-            // ── Weight — always actionable until logged ──
-            const weightLogged = currentLogs.find(l => l.type === 'weight' && getLogDate(l.timestamp) >= todayStart);
+            // ── Weight — morning until logged or noon ──
+            const weightLogged = currentLogs.find(l => l.type === 'weight' && l.date === dateStr);
             if (weightLogged) {
                 done.push(completedItem('Weigh In', `${weightLogged.weight} lbs`, true, `undoLog('weight_logs','${weightLogged.id}')`));
             } else {
-                active.push(`
+                const weightCard = `
                     <div class="flex items-center gap-3 p-3 bg-white rounded-xl border border-slate-200 shadow-sm">
                         <div class="flex-1 min-w-0">
                             <p class="text-sm font-semibold text-slate-800">Weigh In</p>
@@ -546,7 +566,8 @@
                         <input type="number" id="weightInput" min="0" step="0.1" placeholder="lbs" aria-label="Weight in lbs"
                             class="w-20 p-2 border border-slate-300 rounded-lg bg-slate-50 text-center text-sm focus:outline-none focus:ring-2 focus:ring-purple-400">
                         <button onclick="saveWeightLog()" class="px-3 py-2 bg-purple-500 hover:bg-purple-600 text-white text-sm font-medium rounded-lg transition-colors">Save</button>
-                    </div>`);
+                    </div>`;
+                if (hour < 12) active.push(weightCard); else future.push(weightCard);
             }
 
             // ── Snacks — 2 per day, any time, pick from 3 options ──
@@ -589,7 +610,7 @@
                             </div>
                             <div class="flex items-center gap-2 mb-2">
                                 <label class="text-xs text-slate-500 shrink-0">Est. protein (g)</label>
-                                <input type="number" id="offPlanProtein" value="0" min="0"
+                                <input type="number" id="offPlanProtein" value="${MEAL_PROTEINS[m.name] || 0}" min="0"
                                     class="flex-1 p-2 border border-slate-300 rounded-lg bg-white text-sm text-center focus:outline-none focus:ring-2 focus:ring-orange-300">
                             </div>
                             <div class="flex gap-2">
@@ -913,7 +934,7 @@
 
         async function cleanupOldLogs(uid) {
             const cutoff = new Date();
-            cutoff.setDate(cutoff.getDate() - 2);
+            cutoff.setDate(cutoff.getDate() - 90);
             cutoff.setHours(0, 0, 0, 0);
             const cols = ['sleep_logs','weight_logs','diet_breaks','workouts','workout_logs','meal_logs','snack_logs','workout_checks','extra_cal_logs'];
             for (const col of cols) {
@@ -985,9 +1006,10 @@
             unsubscribers.push(onSnapshot(q('sleep_logs'),     s => { sleepLogs        = s.docs.map(d => ({id: d.id, type: 'sleep',         ...d.data()})); refresh(); }));
             unsubscribers.push(onSnapshot(q('weight_logs'),    s => { weightLogs       = s.docs.map(d => ({id: d.id, type: 'weight',        ...d.data()})); refresh(); }));
             unsubscribers.push(onSnapshot(q('workout_checks'), s => { workoutCheckLogs = s.docs.map(d => ({id: d.id, type: d.data().type ?? 'workout_check', ...d.data()})); refresh(); }));
-            unsubscribers.push(onSnapshot(q('meal_logs'),      s => { mealLogs         = s.docs.map(d => ({id: d.id,                        ...d.data()})); refresh(); }));
-            unsubscribers.push(onSnapshot(q('snack_logs'),     s => { snackLogs        = s.docs.map(d => ({id: d.id, type: 'snack',         ...d.data()})); refresh(); }));
-            unsubscribers.push(onSnapshot(q('extra_cal_logs'), s => { extraCalLogs     = s.docs.map(d => ({id: d.id, type: 'extra_cal',     ...d.data()})); refresh(); }));
+            const normDoc = d => { const r = {id: d.id, ...d.data()}; if (r.date) r.date = padDate(r.date); return r; };
+            unsubscribers.push(onSnapshot(q('meal_logs'),      s => { mealLogs         = s.docs.map(normDoc); refresh(); }));
+            unsubscribers.push(onSnapshot(q('snack_logs'),     s => { snackLogs        = s.docs.map(d => ({...normDoc(d), type: 'snack'})); refresh(); }));
+            unsubscribers.push(onSnapshot(q('extra_cal_logs'), s => { extraCalLogs     = s.docs.map(d => ({...normDoc(d), type: 'extra_cal'})); refresh(); }));
         }
 
         window.saveMealLog = async (mealName, followed, notes = '', cal = null, protein = null) => {
@@ -997,7 +1019,12 @@
             const data    = { meal: mealName, date: dateStr, followed, notes, userId: currentUser.uid, timestamp: serverTimestamp() };
             if (cal     != null) data.cal     = cal;
             if (protein != null) data.protein = protein;
-            await dbOp(() => setDoc(doc(db, 'meal_logs', docId), data));
+            const ref = doc(db, 'meal_logs', docId);
+            await dbOp(async () => {
+                await setDoc(ref, data);
+                const label = followed ? `${mealName} ✓` : `${mealName} logged`;
+                showToast(label, () => deleteDoc(ref));
+            });
         };
 
         window.startOffPlanEntry = (mealName) => { offPlanPendingMeal = mealName; renderTodayTab(); };
@@ -1034,9 +1061,10 @@
             const dateStr = todayStr();
             const docId   = `${currentUser.uid}_${dateStr}_After-dinner_shake`;
             const labels  = { shake: 'Protein Shake logged!', latte: 'Vanilla Latte logged!', skip: 'Daily drink skipped.' };
+            const ref = doc(db, 'meal_logs', docId);
             await dbOp(async () => {
-                await setDoc(doc(db, 'meal_logs', docId), { meal: 'After-dinner shake', choice, date: dateStr, followed: choice === 'shake', notes: '', userId: currentUser.uid, timestamp: serverTimestamp() });
-                showToast(labels[choice] || 'Logged!');
+                await setDoc(ref, { meal: 'After-dinner shake', choice, date: dateStr, followed: choice === 'shake', notes: '', userId: currentUser.uid, timestamp: serverTimestamp() });
+                showToast(labels[choice] || 'Logged!', () => deleteDoc(ref));
             });
         };
 
@@ -1044,10 +1072,11 @@
             if (!currentUser) return;
             const dateStr = todayStr();
             const docId   = `${currentUser.uid}_${dateStr}_snack${slot}`;
+            const ref = doc(db, 'snack_logs', docId);
             await dbOp(async () => {
                 const snackCal = SNACK_OPTIONS.find(s => s.name === food)?.cal ?? 0;
-                await setDoc(doc(db, 'snack_logs', docId), { slot, food, cal: snackCal, date: dateStr, userId: currentUser.uid, timestamp: serverTimestamp() });
-                showToast(`Snack ${slot} logged!`);
+                await setDoc(ref, { slot, food, cal: snackCal, date: dateStr, userId: currentUser.uid, timestamp: serverTimestamp() });
+                showToast(`Snack ${slot}: ${food}`, () => deleteDoc(ref));
             });
         };
 
@@ -1079,7 +1108,7 @@
                 if (y !== year || m2 - 1 !== month) return;
                 const choice = ml.meal === 'After-dinner shake' ? (ml.choice ?? (ml.followed ? 'shake' : 'skip')) : null;
                 const cal  = choice !== null ? (DRINK_CALS[choice]     ?? 0) : (ml.followed ? (MEAL_CALS[ml.meal]     ?? 0) : (ml.cal ?? MEAL_CALS[ml.meal] ?? 0));
-                const prot = choice !== null ? (DRINK_PROTEINS[choice] ?? 0) : (ml.followed ? (MEAL_PROTEINS[ml.meal] ?? 0) : 0);
+                const prot = choice !== null ? (DRINK_PROTEINS[choice] ?? 0) : (ml.followed ? (MEAL_PROTEINS[ml.meal] ?? 0) : (ml.protein ?? 0));
                 daysData[d2].calsIn    += cal;
                 daysData[d2].proteinIn += prot;
                 daysData[d2].hasLog = true;
@@ -1145,10 +1174,13 @@
             if (!isFinite(hours) || hours <= 0 || !currentUser || isSavingSleep) return showToast("Enter valid sleep hours.");
             isSavingSleep = true;
             try {
-                await addDoc(collection(db, 'sleep_logs'), { hours, userId: currentUser.uid, timestamp: serverTimestamp() });
+                const dateStr = todayStr();
+                const docId = `${currentUser.uid}_${dateStr}_sleep`;
+                const ref = doc(db, 'sleep_logs', docId);
+                await setDoc(ref, { hours, date: dateStr, userId: currentUser.uid, timestamp: serverTimestamp() });
                 const sleepEl = document.getElementById('sleepInput');
                 if (sleepEl) sleepEl.value = '';
-                showToast("Sleep logged!");
+                showToast("Sleep logged!", () => deleteDoc(ref));
             } catch(e) { showToast("DB Error: " + e.message); }
             finally { isSavingSleep = false; }
         };
@@ -1159,9 +1191,12 @@
             if (!isFinite(weight) || weight <= 0 || !currentUser || isSavingWeight) return showToast("Enter valid weight.");
             isSavingWeight = true;
             try {
-                await addDoc(collection(db, 'weight_logs'), { weight, userId: currentUser.uid, timestamp: serverTimestamp() });
+                const dateStr = todayStr();
+                const docId = `${currentUser.uid}_${dateStr}_weight`;
+                const ref = doc(db, 'weight_logs', docId);
+                await setDoc(ref, { weight, date: dateStr, userId: currentUser.uid, timestamp: serverTimestamp() });
                 document.getElementById('weightInput').value = '';
-                showToast("Weight logged!");
+                showToast("Weight logged!", () => deleteDoc(ref));
             } catch(e) { showToast("DB Error: " + e.message); }
             finally { isSavingWeight = false; }
         };
@@ -1169,8 +1204,53 @@
         // ── Misc ───────────────────────────────────────────────────
         window.closeDayModal = () => document.getElementById('dayModal').classList.add('hidden');
 
+        let _dayEditState = null;
+        window.editDayRow = (type, docId, year, month, day) => {
+            if (type === 'meal') {
+                const ml = currentMealLogs.find(l => l.id === docId);
+                _dayEditState = { type, docId, year, month, day, data: ml ? { cal: ml.cal, protein: ml.protein, notes: ml.notes, meal: ml.meal, followed: ml.followed } : {} };
+            } else if (type === 'sleep') {
+                const sl = currentLogs.find(l => l.id === docId && l.type === 'sleep');
+                _dayEditState = { type, docId, year, month, day, data: { hours: sl?.hours } };
+            } else if (type === 'weight') {
+                const wl = currentLogs.find(l => l.id === docId && l.type === 'weight');
+                _dayEditState = { type, docId, year, month, day, data: { weight: wl?.weight } };
+            }
+            showDayDetails(year, month, day);
+        };
+        window.cancelDayEdit = (year, month, day) => { _dayEditState = null; showDayDetails(year, month, day); };
+        window.saveDayEdit = async () => {
+            if (!_dayEditState || !currentUser) return;
+            const { type, docId, year, month, day } = _dayEditState;
+            if (type === 'meal') {
+                const calVal = document.getElementById('deCalEdit')?.value;
+                const proVal = document.getElementById('deProteinEdit')?.value;
+                const notesVal = document.getElementById('deNotesEdit')?.value.trim() ?? '';
+                const cal = calVal !== '' && calVal != null ? parseInt(calVal) : undefined;
+                const protein = proVal !== '' && proVal != null ? parseInt(proVal) : undefined;
+                const existing = currentMealLogs.find(l => l.id === docId);
+                if (existing) {
+                    const update = { ...existing };
+                    if (cal != null && !isNaN(cal)) update.cal = cal;
+                    if (protein != null && !isNaN(protein)) update.protein = protein;
+                    update.notes = notesVal;
+                    update.timestamp = serverTimestamp();
+                    delete update.id;
+                    await dbOp(() => setDoc(doc(db, 'meal_logs', docId), update));
+                }
+            } else if (type === 'sleep') {
+                const hours = parseFloat(document.getElementById('deHoursEdit')?.value);
+                if (isFinite(hours) && hours > 0) await dbOp(() => setDoc(doc(db, 'sleep_logs', docId), { hours }, { merge: true }));
+            } else if (type === 'weight') {
+                const weight = parseFloat(document.getElementById('deWeightEdit')?.value);
+                if (isFinite(weight) && weight > 0) await dbOp(() => setDoc(doc(db, 'weight_logs', docId), { weight }, { merge: true }));
+            }
+            _dayEditState = null;
+            showDayDetails(year, month, day);
+        };
+
         window.showDayDetails = (year, month, day) => {
-            const dateStr = `${year}-${month + 1}-${day}`;
+            const dateStr = `${year}-${String(month + 1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
             const dow     = new Date(year, month, day).getDay();
             const dowName = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][dow];
             const monName = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][month];
@@ -1188,25 +1268,27 @@
                 return ms >= dayStart && ms < dayEnd;
             };
 
-            const addRow = (label, value, success) => {
+            const addRow = (label, value, success, editFn) => {
                 const bg   = success === true  ? 'bg-emerald-50 border-emerald-100' :
                              success === false ? 'bg-orange-50 border-orange-100'  : 'bg-slate-50 border-slate-100';
                 const icon = success === true  ? '<span class="text-emerald-500 font-bold">✓</span>' :
                              success === false ? '<span class="text-orange-500 font-bold">✗</span>' : '<span class="text-slate-400">—</span>';
+                const editBtn = editFn ? `<button onclick="${editFn}" class="text-[11px] text-slate-400 hover:text-indigo-600 shrink-0 px-1 ml-1 transition-colors">Edit</button>` : '';
                 rows.push(`<div class="flex items-center gap-3 p-3 ${bg} rounded-xl border">
                     ${icon}
                     <p class="flex-1 text-sm font-medium text-slate-700">${label}</p>
                     <p class="text-xs font-medium text-slate-500">${value}</p>
+                    ${editBtn}
                 </div>`);
             };
 
             // Sleep
             const sleepLog = currentLogs.find(l => l.type === 'sleep' && inDay(l));
-            if (sleepLog) addRow('Sleep', `${sleepLog.hours} hrs${sleepLog.hours >= 7 ? '' : ' ⚠ under 7h'}`, sleepLog.hours >= 7);
+            if (sleepLog) addRow('Sleep', `${sleepLog.hours} hrs${sleepLog.hours >= 7 ? '' : ' ⚠ under 7h'}`, sleepLog.hours >= 7, `editDayRow('sleep','${sleepLog.id}',${year},${month},${day})`);
 
             // Weight
             const weightLog = currentLogs.find(l => l.type === 'weight' && inDay(l));
-            if (weightLog) addRow('Weight', `${weightLog.weight} lbs`, true);
+            if (weightLog) addRow('Weight', `${weightLog.weight} lbs`, true, `editDayRow('weight','${weightLog.id}',${year},${month},${day})`);
 
             // Meals
             MEALS.forEach(m => {
@@ -1222,7 +1304,8 @@
                     const mCal = ml.followed ? (MEAL_CALS[m.name] ?? 0) : (ml.cal ?? MEAL_CALS[m.name] ?? 0);
                     const mStatus = ml.followed ? 'On plan' : 'Off plan';
                     const mProStr = !ml.followed && ml.protein ? ` · ${ml.protein}g protein` : '';
-                    addRow(m.name, `${mStatus} · ${mCal} cal${mProStr}`, ml.followed);
+                    const mEditFn = !ml.followed ? `editDayRow('meal','${ml.id}',${year},${month},${day})` : null;
+                    addRow(m.name, `${mStatus} · ${mCal} cal${mProStr}`, ml.followed, mEditFn);
                 }
             });
 
@@ -1311,16 +1394,57 @@
             }
 
             if (rows.length === 0) rows.push('<p class="text-sm text-slate-400 italic text-center py-4">Nothing recorded for this day.</p>');
-            document.getElementById('dayModalBody').innerHTML = rows.join('');
+            let editFormHtml = '';
+            if (_dayEditState && _dayEditState.year === year && _dayEditState.month === month && _dayEditState.day === day) {
+                const { type, data } = _dayEditState;
+                if (type === 'meal') {
+                    editFormHtml = `<div class="p-3 bg-orange-50 border border-orange-200 rounded-xl mb-2 space-y-2">
+                        <p class="text-xs font-bold text-orange-700 uppercase tracking-wide">Edit ${data.meal || 'meal'}</p>
+                        <div class="flex gap-2"><label class="text-xs text-slate-500 w-20 shrink-0 self-center">Calories</label><input id="deCalEdit" type="number" value="${data.cal ?? ''}" min="0" class="flex-1 p-1.5 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-orange-300"></div>
+                        <div class="flex gap-2"><label class="text-xs text-slate-500 w-20 shrink-0 self-center">Protein (g)</label><input id="deProteinEdit" type="number" value="${data.protein ?? ''}" min="0" class="flex-1 p-1.5 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-orange-300"></div>
+                        <div class="flex gap-2"><label class="text-xs text-slate-500 w-20 shrink-0 self-center">Notes</label><input id="deNotesEdit" type="text" value="${escapeHtml(data.notes || '')}" class="flex-1 p-1.5 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-orange-300"></div>
+                        <div class="flex gap-2 pt-1"><button onclick="saveDayEdit()" class="flex-1 py-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold rounded-lg">Save</button><button onclick="cancelDayEdit(${year},${month},${day})" class="flex-1 py-1.5 border border-slate-200 text-slate-500 text-xs rounded-lg hover:bg-slate-100">Cancel</button></div>
+                    </div>`;
+                } else if (type === 'sleep') {
+                    editFormHtml = `<div class="p-3 bg-blue-50 border border-blue-200 rounded-xl mb-2 space-y-2">
+                        <p class="text-xs font-bold text-blue-700 uppercase tracking-wide">Edit Sleep</p>
+                        <div class="flex gap-2"><label class="text-xs text-slate-500 w-20 shrink-0 self-center">Hours</label><input id="deHoursEdit" type="number" value="${data.hours ?? ''}" min="0" max="24" step="0.1" class="flex-1 p-1.5 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-300"></div>
+                        <div class="flex gap-2 pt-1"><button onclick="saveDayEdit()" class="flex-1 py-1.5 bg-blue-500 hover:bg-blue-600 text-white text-xs font-semibold rounded-lg">Save</button><button onclick="cancelDayEdit(${year},${month},${day})" class="flex-1 py-1.5 border border-slate-200 text-slate-500 text-xs rounded-lg hover:bg-slate-100">Cancel</button></div>
+                    </div>`;
+                } else if (type === 'weight') {
+                    editFormHtml = `<div class="p-3 bg-purple-50 border border-purple-200 rounded-xl mb-2 space-y-2">
+                        <p class="text-xs font-bold text-purple-700 uppercase tracking-wide">Edit Weight</p>
+                        <div class="flex gap-2"><label class="text-xs text-slate-500 w-20 shrink-0 self-center">lbs</label><input id="deWeightEdit" type="number" value="${data.weight ?? ''}" min="0" step="0.1" class="flex-1 p-1.5 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-purple-300"></div>
+                        <div class="flex gap-2 pt-1"><button onclick="saveDayEdit()" class="flex-1 py-1.5 bg-purple-500 hover:bg-purple-600 text-white text-xs font-semibold rounded-lg">Save</button><button onclick="cancelDayEdit(${year},${month},${day})" class="flex-1 py-1.5 border border-slate-200 text-slate-500 text-xs rounded-lg hover:bg-slate-100">Cancel</button></div>
+                    </div>`;
+                }
+            }
+            document.getElementById('dayModalBody').innerHTML = editFormHtml + rows.join('');
             document.getElementById('dayModal').classList.remove('hidden');
         };
 
         window.changeMonth  = (d) => { currentCalendarDate = new Date(currentCalendarDate.getFullYear(), currentCalendarDate.getMonth() + d, 1); renderCalendar(currentLogs); updateMonthlySummary(currentLogs); };
         window.resetCalendar = () => { currentCalendarDate = new Date(); renderCalendar(currentLogs); updateMonthlySummary(currentLogs); };
-        window.showToast     = (m) => { const t = document.getElementById('toast'); t.textContent = m; t.classList.remove('hidden'); setTimeout(() => t.classList.add('hidden'), 3000); };
+        let _toastTimer = null;
+        window.showToast = (m, undoFn) => {
+            const t = document.getElementById('toast');
+            if (_toastTimer) clearTimeout(_toastTimer);
+            if (undoFn) {
+                t.innerHTML = `${m} <button onclick="window._pendingUndo&&window._pendingUndo()" class="ml-3 underline font-bold text-white/90 hover:text-white">Undo</button>`;
+                window._pendingUndo = () => { undoFn(); t.classList.add('hidden'); window._pendingUndo = null; };
+            } else {
+                t.textContent = m;
+                window._pendingUndo = null;
+            }
+            t.classList.remove('hidden');
+            _toastTimer = setTimeout(() => { t.classList.add('hidden'); window._pendingUndo = null; }, undoFn ? 5000 : 3000);
+        };
+        // Render UI immediately so the app shows even before Firebase auth responds
+        initUI();
+
         const OWNER_ID = 'aldo_awt_owner';
         onAuthStateChanged(auth, u => {
-            if (u) { currentUser = { ...u, uid: OWNER_ID }; setupRealtimeLogs(); initUI(); }
+            if (u) { currentUser = { ...u, uid: OWNER_ID }; setupRealtimeLogs(); }
         });
         signInAnonymously(auth);
     </script>

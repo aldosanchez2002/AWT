@@ -22,9 +22,9 @@ test('page loads with correct title', async ({ page }) => {
 });
 
 test('three tabs are visible', async ({ page }) => {
-    await expect(page.getByRole('button', { name: 'Today' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Plan' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Progress' })).toBeVisible();
+    await expect(page.locator('#tab-btn-today')).toBeVisible();
+    await expect(page.locator('#tab-btn-plan')).toBeVisible();
+    await expect(page.locator('#tab-btn-progress')).toBeVisible();
 });
 
 test('Today tab is active by default', async ({ page }) => {
@@ -35,32 +35,32 @@ test('Today tab is active by default', async ({ page }) => {
 
 // ── Tab switching ─────────────────────────────────────────────────────────
 test('clicking Plan tab shows plan content', async ({ page }) => {
-    await page.getByRole('button', { name: 'Plan' }).click();
+    await page.locator('#tab-btn-plan').click();
     await expect(page.locator('#tab-plan')).not.toHaveClass(/hidden/);
     await expect(page.locator('#tab-today')).toHaveClass(/hidden/);
     await expect(page.locator('#tab-progress')).toHaveClass(/hidden/);
 });
 
 test('clicking Progress tab shows progress content', async ({ page }) => {
-    await page.getByRole('button', { name: 'Progress' }).click();
+    await page.locator('#tab-btn-progress').click();
     await expect(page.locator('#tab-progress')).not.toHaveClass(/hidden/);
     await expect(page.locator('#tab-today')).toHaveClass(/hidden/);
 });
 
 test('can switch between all tabs', async ({ page }) => {
-    await page.getByRole('button', { name: 'Plan' }).click();
+    await page.locator('#tab-btn-plan').click();
     await expect(page.locator('#tab-plan')).not.toHaveClass(/hidden/);
 
-    await page.getByRole('button', { name: 'Progress' }).click();
+    await page.locator('#tab-btn-progress').click();
     await expect(page.locator('#tab-progress')).not.toHaveClass(/hidden/);
 
-    await page.getByRole('button', { name: 'Today' }).click();
+    await page.locator('#tab-btn-today').click();
     await expect(page.locator('#tab-today')).not.toHaveClass(/hidden/);
 });
 
 // ── Plan tab — static content ─────────────────────────────────────────────
 test('Plan tab shows all four meal sections', async ({ page }) => {
-    await page.getByRole('button', { name: 'Plan' }).click();
+    await page.locator('#tab-btn-plan').click();
     const plan = page.locator('#tab-plan');
     await expect(plan.getByText('Breakfast')).toBeVisible();
     await expect(plan.getByText('Lunch')).toBeVisible();
@@ -69,7 +69,7 @@ test('Plan tab shows all four meal sections', async ({ page }) => {
 });
 
 test('Plan tab shows workout schedule days', async ({ page }) => {
-    await page.getByRole('button', { name: 'Plan' }).click();
+    await page.locator('#tab-btn-plan').click();
     const plan = page.locator('#tab-plan');
     await expect(plan.getByText(/Lift \+ Walk/)).toBeVisible();
     await expect(plan.getByText(/Cardio/)).toBeVisible();
@@ -77,7 +77,7 @@ test('Plan tab shows workout schedule days', async ({ page }) => {
 });
 
 test('Plan tab shows calorie targets', async ({ page }) => {
-    await page.getByRole('button', { name: 'Plan' }).click();
+    await page.locator('#tab-btn-plan').click();
     const plan = page.locator('#tab-plan');
     await expect(plan.getByText(/~680 cal/)).toBeVisible(); // Breakfast
     await expect(plan.getByText(/~550 cal/)).toBeVisible(); // Lunch
@@ -86,12 +86,12 @@ test('Plan tab shows calorie targets', async ({ page }) => {
 });
 
 test('Plan tab shows daily calorie range', async ({ page }) => {
-    await page.getByRole('button', { name: 'Plan' }).click();
+    await page.locator('#tab-btn-plan').click();
     await expect(page.locator('#tab-plan').getByText(/1,805.*2,275 cal/)).toBeVisible();
 });
 
 test('Plan tab shows TDEE for each workout type', async ({ page }) => {
-    await page.getByRole('button', { name: 'Plan' }).click();
+    await page.locator('#tab-btn-plan').click();
     const plan = page.locator('#tab-plan');
     await expect(plan.getByText(/2,900 cal burned/)).toBeVisible(); // lift
     await expect(plan.getByText(/2,750 cal burned/)).toBeVisible(); // cardio
@@ -100,14 +100,14 @@ test('Plan tab shows TDEE for each workout type', async ({ page }) => {
 
 // ── Progress tab — calendar ───────────────────────────────────────────────
 test('Progress tab shows calendar with current month', async ({ page }) => {
-    await page.getByRole('button', { name: 'Progress' }).click();
+    await page.locator('#tab-btn-progress').click();
     const now = new Date();
     const monthYear = now.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
     await expect(page.locator('#calendarMonthLabel')).toHaveText(monthYear);
 });
 
 test('calendar has day-of-week headers', async ({ page }) => {
-    await page.getByRole('button', { name: 'Progress' }).click();
+    await page.locator('#tab-btn-progress').click();
     const grid = page.locator('#tab-progress');
     for (const day of ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']) {
         await expect(grid.getByText(day, { exact: true }).first()).toBeVisible();
@@ -115,12 +115,12 @@ test('calendar has day-of-week headers', async ({ page }) => {
 });
 
 test('calendar shows today button', async ({ page }) => {
-    await page.getByRole('button', { name: 'Progress' }).click();
-    await expect(page.getByRole('button', { name: 'Today' }).nth(1)).toBeVisible();
+    await page.locator('#tab-btn-progress').click();
+    await expect(page.locator('button[aria-label="Go to today"]')).toBeVisible();
 });
 
 test('calendar legend shows deficit bands and protein dot', async ({ page }) => {
-    await page.getByRole('button', { name: 'Progress' }).click();
+    await page.locator('#tab-btn-progress').click();
     const progress = page.locator('#tab-progress');
     await expect(progress.getByText(/−400\+ deficit/)).toBeVisible();
     await expect(progress.getByText(/surplus/)).toBeVisible();
@@ -128,7 +128,7 @@ test('calendar legend shows deficit bands and protein dot', async ({ page }) => 
 });
 
 test('calendar month navigation works', async ({ page }) => {
-    await page.getByRole('button', { name: 'Progress' }).click();
+    await page.locator('#tab-btn-progress').click();
 
     const initial = await page.locator('#calendarMonthLabel').textContent();
 
@@ -183,11 +183,11 @@ test('sleep save button is present', async ({ page }) => {
 
 // ── Progress tab — weekly summary ─────────────────────────────────────────
 test('weekly summary container exists in Progress tab', async ({ page }) => {
-    await page.getByRole('button', { name: 'Progress' }).click();
+    await page.locator('#tab-btn-progress').click();
     await expect(page.locator('#weekly-summary')).toBeAttached();
 });
 
 test('monthly summary section exists in Progress tab', async ({ page }) => {
-    await page.getByRole('button', { name: 'Progress' }).click();
+    await page.locator('#tab-btn-progress').click();
     await expect(page.locator('#tab-progress').getByText('Monthly Summary')).toBeVisible();
 });

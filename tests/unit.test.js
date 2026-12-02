@@ -26,8 +26,10 @@ const SNACK_CAL_ALL     = { ...Object.fromEntries(SNACK_OPTIONS.map(s => [s.name
 const SNACK_PROTEIN_ALL = { ...Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s.protein])), '1 Oreo': 0  };
 
 // ── Pure functions (mirror index.html) ────────────────────────────────────
-const getTDEE  = dow => LIFT_DAYS.has(dow) ? 2900 : dow === 2 ? 2500 : 2750;
-const fmtNet   = net => (net > 0 ? '+' : '') + net;
+const getTDEE    = dow => LIFT_DAYS.has(dow) ? 2900 : dow === 2 ? 2500 : 2750;
+const fmtNet     = net => (net > 0 ? '+' : '') + net;
+const padDate    = s => { if (!s) return s; const [y,m,d] = s.split('-').map(Number); return `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`; };
+const avgProtein = ps => ps.length ? Math.round(ps.reduce((a,b)=>a+b,0)/ps.length) : null;
 
 function progressBar(value, max, colorClass) {
     const pct = Math.min(100, Math.round(value / max * 100));
@@ -395,5 +397,42 @@ describe('avgDeficit', () => {
 
     test('surplus days included in average', () => {
         assert.equal(avgDeficit([-600, 200]), -200);
+    });
+});
+
+describe('padDate', () => {
+    test('already padded date passes through unchanged', () => {
+        assert.equal(padDate('2026-12-02'), '2026-12-02');
+    });
+
+    test('pads single-digit month and day', () => {
+        assert.equal(padDate('2026-1-5'), '2026-01-05');
+    });
+
+    test('pads only day when month is two digits', () => {
+        assert.equal(padDate('2026-12-2'), '2026-12-02');
+    });
+
+    test('null/undefined passthrough', () => {
+        assert.equal(padDate(null), null);
+        assert.equal(padDate(undefined), undefined);
+    });
+});
+
+describe('avgProtein', () => {
+    test('empty array returns null', () => {
+        assert.equal(avgProtein([]), null);
+    });
+
+    test('single value returns that value', () => {
+        assert.equal(avgProtein([160]), 160);
+    });
+
+    test('averages multiple values', () => {
+        assert.equal(avgProtein([140, 160, 180]), 160);
+    });
+
+    test('rounds to nearest integer', () => {
+        assert.equal(avgProtein([100, 101]), 101);
     });
 });
