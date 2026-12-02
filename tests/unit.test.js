@@ -211,6 +211,12 @@ describe('calcDayTotals — snacks', () => {
         assert.equal(proteinIn, 1);
     });
 
+    test('10 almonds: 70 cal, 3g protein', () => {
+        const { calsIn, proteinIn } = calcDayTotals(D, [], [{ date: D, food: '10 Almonds', slot: 1 }]);
+        assert.equal(calsIn, 70);
+        assert.equal(proteinIn, 3);
+    });
+
     test('historical "1 Oreo": 53 cal, 0 protein', () => {
         const { calsIn, proteinIn } = calcDayTotals(D, [], [{ date: D, food: '1 Oreo', slot: 1 }]);
         assert.equal(calsIn, 53);
