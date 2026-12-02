@@ -267,29 +267,6 @@
         const db = getFirestore(app);
         let currentUser = null;
 
-        const workouts = [
-            { id: 'pushups',       name: 'Pushups',        type: 'single', unit: 'reps' },
-            { id: 'planks',        name: 'Planks',          type: 'single', unit: 'min'  },
-            { id: 'running',       name: 'Running',         type: 'single', unit: 'miles'},
-            { id: 'squats',        name: 'Squats',          type: 'double' },
-            { id: 'dumbbellRow',   name: 'Dumbbell Row',    type: 'double' },
-            { id: 'overheadPress', name: 'Overhead Press',  type: 'double' }
-        ];
-
-        function getTodayWorkouts() {
-            const day = new Date().getDay();
-            if (day === 2) return null; // Tuesday: rest
-            if (LIFT_DAYS.has(day)) return [
-                { id: 'squats',       name: 'Squats',        detail: '3×12 · 50 lb' },
-                { id: 'pushups',      name: 'Pushups',        detail: '3×10'          },
-                { id: 'planks',       name: 'Planks',         detail: '3×1 min'       },
-                { id: 'dumbbellRow',  name: 'Dumbbell Row',   detail: '3×12'          },
-                { id: 'overheadPress',name: 'Overhead Press', detail: '3×12'          },
-                { id: 'running',      name: 'Walk',           detail: '2 miles'       }
-            ];
-            return [{ id: 'running', name: 'Jog', detail: '2 miles' }];
-        }
-
         const MEALS = [
             { name: 'Breakfast',        what: '3–4 eggs, smoked salmon, 1 fruit, 1 cup roast veg', cal: '~680', protein: '~45g', start: 6,  end: 11 },
             { name: 'Lunch',            what: 'Big salad + 6–8 oz protein (fish, chicken…)',        cal: '~550', protein: '~50g', start: 11, end: 17 },
@@ -327,6 +304,32 @@
         const MEAL_PROTEINS  = { 'Breakfast': 45, 'Lunch': 50, 'Dinner': 42 };
         const DRINK_PROTEINS = { shake: 36, latte: 8, skip: 0 };
         let offPlanPendingMeal = null;
+        const MEAL_CALS  = { 'Breakfast': 680, 'Lunch': 550, 'Dinner': 525 };
+        const DRINK_CALS = { shake: 300, latte: 107, skip: 0 };
+        const getTDEE    = dow => LIFT_DAYS.has(dow) ? 2900 : dow === 2 ? 2500 : 2750;
+        const todayStr   = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}`; };
+        const dbOp       = async (fn) => { try { await fn(); } catch(e) { showToast('DB Error: ' + e.message); } };
+        const calcDayTotals = (dateStr) => {
+            let calsIn = 0, proteinIn = 0;
+            currentMealLogs.filter(ml => ml.date === dateStr).forEach(ml => {
+                if (ml.meal === 'After-dinner shake') {
+                    const choice = ml.choice ?? (ml.followed ? 'shake' : 'skip');
+                    calsIn    += DRINK_CALS[choice]     ?? 0;
+                    proteinIn += DRINK_PROTEINS[choice]  ?? 0;
+                } else {
+                    calsIn    += ml.followed ? (MEAL_CALS[ml.meal] ?? 0) : (ml.cal ?? MEAL_CALS[ml.meal] ?? 0);
+                    if (ml.followed) proteinIn += MEAL_PROTEINS[ml.meal] ?? 0;
+                }
+            });
+            currentSnackLogs.filter(sl => sl.date === dateStr).forEach(sl => {
+                calsIn    += SNACK_CAL_ALL[sl.food]     ?? 0;
+                proteinIn += SNACK_PROTEIN_ALL[sl.food] ?? 0;
+            });
+            currentExtraCals.filter(e => e.date === dateStr).forEach(e => { calsIn += e.calories || 0; });
+            return { calsIn, proteinIn };
+        };
+        const progressBar = (value, max, colorClass) =>
+            `<div class="w-full bg-slate-100 rounded-full h-2"><div class="${colorClass} h-2 rounded-full transition-all" style="width:${Math.min(100, Math.round(value / max * 100))}%"></div></div>`;
 
         const getLogDate = (ts) => {
             if (!ts) return new Date();
@@ -375,39 +378,15 @@
         function renderTodayStats(dateStr, tdee) {
             const el = document.getElementById('today-stats');
             if (!el) return;
-            // Calories
-            let calsIn = 0;
-            currentMealLogs.filter(ml => ml.date === dateStr).forEach(ml => {
-                if (ml.meal === 'After-dinner shake') {
-                    const choice = ml.choice ?? (ml.followed ? 'shake' : 'skip');
-                    calsIn += DRINK_CALS[choice] ?? 0;
-                } else {
-                    calsIn += ml.followed ? (MEAL_CALS[ml.meal] ?? 0) : (ml.cal ?? MEAL_CALS[ml.meal] ?? 0);
-                }
-            });
-            currentSnackLogs.filter(sl => sl.date === dateStr).forEach(sl => { calsIn += SNACK_CAL_ALL[sl.food] ?? 0; });
-            currentExtraCals.filter(e => e.date === dateStr).forEach(e => { calsIn += e.calories || 0; });
-            // Protein
-            let proteinIn = 0;
-            currentMealLogs.filter(ml => ml.date === dateStr).forEach(ml => {
-                if (ml.meal === 'After-dinner shake') {
-                    const choice = ml.choice ?? (ml.followed ? 'shake' : 'skip');
-                    proteinIn += DRINK_PROTEINS[choice] ?? 0;
-                } else if (ml.followed) {
-                    proteinIn += MEAL_PROTEINS[ml.meal] ?? 0;
-                }
-            });
-            currentSnackLogs.filter(sl => sl.date === dateStr).forEach(sl => { proteinIn += SNACK_PROTEIN_ALL[sl.food] ?? 0; });
+            const { calsIn, proteinIn } = calcDayTotals(dateStr);
             const proteinTarget = 180;
             if (calsIn === 0 && proteinIn === 0) { el.innerHTML = ''; return; }
             const net      = calsIn - tdee;
             const netLabel = (net > 0 ? '+' : '') + net;
             const calColor = net <= 0 ? 'text-emerald-600' : 'text-rose-500';
             const calBar   = net <= 0 ? 'bg-emerald-400' : 'bg-rose-400';
-            const calPct   = Math.min(100, Math.round(calsIn / tdee * 100));
             const proColor = proteinIn >= proteinTarget ? 'text-emerald-600' : 'text-amber-500';
             const proBar   = proteinIn >= proteinTarget ? 'bg-emerald-400' : 'bg-amber-400';
-            const proPct   = Math.min(100, Math.round(proteinIn / proteinTarget * 100));
             el.innerHTML = `
                 <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
                     <div>
@@ -415,14 +394,14 @@
                             <span class="text-slate-500 font-medium">Calories <span class="font-bold text-slate-700">${calsIn}</span> / ${tdee}</span>
                             <span class="font-semibold ${calColor}">${netLabel} cal</span>
                         </div>
-                        <div class="w-full bg-slate-100 rounded-full h-2"><div class="${calBar} h-2 rounded-full transition-all" style="width:${calPct}%"></div></div>
+                        ${progressBar(calsIn, tdee, calBar)}
                     </div>
                     <div>
                         <div class="flex justify-between text-xs mb-1">
                             <span class="text-slate-500 font-medium">Protein <span class="font-bold text-slate-700">${proteinIn}g</span> / ~${proteinTarget}g</span>
                             <span class="font-semibold ${proColor}">${proteinIn >= proteinTarget ? 'Goal met!' : `${proteinTarget - proteinIn}g to go`}</span>
                         </div>
-                        <div class="w-full bg-slate-100 rounded-full h-2"><div class="${proBar} h-2 rounded-full transition-all" style="width:${proPct}%"></div></div>
+                        ${progressBar(proteinIn, proteinTarget, proBar)}
                     </div>
                 </div>`;
         }
@@ -441,23 +420,12 @@
             let mealsOnPlan = 0, mealsLogged = 0;
             currentMealLogs.filter(ml => weekDates.has(ml.date) && ml.meal !== 'After-dinner shake').forEach(ml => { mealsLogged++; if (ml.followed) mealsOnPlan++; });
             // Avg deficit
-            const MEAL_CALS_W  = { 'Breakfast': 680, 'Lunch': 550, 'Dinner': 525 };
-            const DRINK_CALS_W = { shake: 300, latte: 107, skip: 0 };
             const dailyNets = [];
             days.forEach(d => {
-                const ds = fmt(d);
                 if (d > today) return;
-                let cal = 0;
-                currentMealLogs.filter(ml => ml.date === ds).forEach(ml => {
-                    if (ml.meal === 'After-dinner shake') { const c = ml.choice ?? (ml.followed ? 'shake' : 'skip'); cal += DRINK_CALS_W[c] ?? 0; }
-                    else cal += ml.followed ? (MEAL_CALS_W[ml.meal] ?? 0) : (ml.cal ?? MEAL_CALS_W[ml.meal] ?? 0);
-                });
-                currentSnackLogs.filter(sl => sl.date === ds).forEach(sl => { cal += SNACK_CAL_ALL[sl.food] ?? 0; });
-                currentExtraCals.filter(e => e.date === ds).forEach(e => { cal += e.calories || 0; });
-                if (cal === 0) return;
-                const dow  = d.getDay();
-                const tdee = LIFT_DAYS.has(dow) ? 2900 : dow === 2 ? 2500 : 2750;
-                dailyNets.push(cal - tdee);
+                const { calsIn } = calcDayTotals(fmt(d));
+                if (calsIn === 0) return;
+                dailyNets.push(calsIn - getTDEE(d.getDay()));
             });
             const avgNet = dailyNets.length ? Math.round(dailyNets.reduce((a,b)=>a+b,0)/dailyNets.length) : null;
             // Workouts
@@ -787,8 +755,7 @@
 
         window.saveLiftWorkout = async () => {
             if (!currentUser) return;
-            const now     = new Date();
-            const dateStr = `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`;
+            const dateStr = todayStr();
             const docId   = `${currentUser.uid}_${dateStr}_workout_session`;
             const v = (id, field, def) => {
                 const el = document.getElementById(`lf_${id}_${field}`);
@@ -802,11 +769,11 @@
                 else { e.sets = v(ex.id,'sets',ex.sets); e.reps = v(ex.id,'reps',ex.reps); }
                 return e;
             });
-            try {
+            await dbOp(async () => {
                 await setDoc(doc(db, 'workout_checks', docId), { workoutType: 'lift_walk', exercises, date: dateStr, type: 'workout_session', userId: currentUser.uid, timestamp: serverTimestamp() });
                 liftFormOpen = false; liftFormValues = {};
                 showToast('Lift + Walk logged!');
-            } catch(e) { showToast('DB Error: ' + e.message); }
+            });
         };
 
         window.saveWorkoutType = async (workoutType) => {
@@ -1021,14 +988,11 @@
 
         window.saveMealLog = async (mealName, followed, notes = '', cal = null) => {
             if (!currentUser) return;
-            const now = new Date();
-            const dateStr = `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`;
+            const dateStr = todayStr();
             const docId   = `${currentUser.uid}_${dateStr}_${mealName.replace(/\s+/g,'_')}`;
             const data    = { meal: mealName, date: dateStr, followed, notes, userId: currentUser.uid, timestamp: serverTimestamp() };
             if (cal != null) data.cal = cal;
-            try {
-                await setDoc(doc(db, 'meal_logs', docId), data);
-            } catch(e) { showToast('DB Error: ' + e.message); }
+            await dbOp(() => setDoc(doc(db, 'meal_logs', docId), data));
         };
 
         window.startOffPlanEntry = (mealName) => { offPlanPendingMeal = mealName; renderTodayTab(); };
@@ -1050,38 +1014,35 @@
             const calories = parseInt(document.getElementById('extraCalAmount')?.value);
             if (!isFinite(calories) || calories <= 0) return showToast('Enter calories amount.');
             const note    = document.getElementById('extraCalNote')?.value.trim() || '';
-            const now     = new Date();
-            const dateStr = `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`;
-            try {
+            const dateStr = todayStr();
+            await dbOp(async () => {
                 await addDoc(collection(db, 'extra_cal_logs'), { calories, note, date: dateStr, userId: currentUser.uid, timestamp: serverTimestamp() });
                 document.getElementById('extraCalNote').value   = '';
                 document.getElementById('extraCalAmount').value = '';
                 showToast(`+${calories} cal logged!`);
-            } catch(e) { showToast('DB Error: ' + e.message); }
+            });
         };
 
         window.saveEveningDrink = async (choice) => {
             if (!currentUser) return;
-            const now = new Date();
-            const dateStr = `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`;
+            const dateStr = todayStr();
             const docId   = `${currentUser.uid}_${dateStr}_After-dinner_shake`;
             const labels  = { shake: 'Protein Shake logged!', latte: 'Vanilla Latte logged!', skip: 'Optimal drink skipped.' };
-            try {
+            await dbOp(async () => {
                 await setDoc(doc(db, 'meal_logs', docId), { meal: 'After-dinner shake', choice, date: dateStr, followed: choice === 'shake', notes: '', userId: currentUser.uid, timestamp: serverTimestamp() });
                 showToast(labels[choice] || 'Logged!');
-            } catch(e) { showToast('DB Error: ' + e.message); }
+            });
         };
 
         window.saveSnackLog = async (slot, food) => {
             if (!currentUser) return;
-            const now = new Date();
-            const dateStr = `${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`;
+            const dateStr = todayStr();
             const docId   = `${currentUser.uid}_${dateStr}_snack${slot}`;
-            try {
+            await dbOp(async () => {
                 const snackCal = SNACK_OPTIONS.find(s => s.name === food)?.cal ?? 0;
                 await setDoc(doc(db, 'snack_logs', docId), { slot, food, cal: snackCal, date: dateStr, userId: currentUser.uid, timestamp: serverTimestamp() });
                 showToast(`Snack ${slot} logged!`);
-            } catch(e) { showToast('DB Error: ' + e.message); }
+            });
         };
 
         // ── Calendar ───────────────────────────────────────────────
@@ -1097,14 +1058,6 @@
             const daysData = {};
             for (let i = 1; i <= daysInMonth; i++) daysData[i] = { calsIn: 0, proteinIn: 0, hasLog: false, dietBreak: false };
 
-            // Calorie / protein lookup tables
-            const MEAL_CALS   = { 'Breakfast': 680, 'Lunch': 550, 'Dinner': 525 };
-            const MEAL_PROTS  = { 'Breakfast': 45,  'Lunch': 50,  'Dinner': 42  };
-            const DRINK_CALS  = { shake: 300, latte: 107, skip: 0 };
-            const DRINK_PROTS = { shake: 36,  latte: 8,   skip: 0 };
-            const SNACK_CAL_MAP = SNACK_CAL_ALL;
-            const getTDEE = dow => LIFT_DAYS.has(dow) ? 2900 : dow === 2 ? 2500 : 2750;
-
             // Diet breaks
             logs.forEach(log => {
                 if (log.type !== 'diet') return;
@@ -1119,8 +1072,8 @@
                 const [y, m2, d2] = ml.date.split('-').map(Number);
                 if (y !== year || m2 - 1 !== month) return;
                 const choice = ml.meal === 'After-dinner shake' ? (ml.choice ?? (ml.followed ? 'shake' : 'skip')) : null;
-                const cal  = choice !== null ? (DRINK_CALS[choice]  ?? 0) : (ml.followed ? (MEAL_CALS[ml.meal]  ?? 0) : (ml.cal ?? MEAL_CALS[ml.meal] ?? 0));
-                const prot = choice !== null ? (DRINK_PROTS[choice] ?? 0) : (ml.followed ? (MEAL_PROTS[ml.meal] ?? 0) : 0);
+                const cal  = choice !== null ? (DRINK_CALS[choice]     ?? 0) : (ml.followed ? (MEAL_CALS[ml.meal]     ?? 0) : (ml.cal ?? MEAL_CALS[ml.meal] ?? 0));
+                const prot = choice !== null ? (DRINK_PROTEINS[choice] ?? 0) : (ml.followed ? (MEAL_PROTEINS[ml.meal] ?? 0) : 0);
                 daysData[d2].calsIn    += cal;
                 daysData[d2].proteinIn += prot;
                 daysData[d2].hasLog = true;
@@ -1131,7 +1084,7 @@
                 if (!sl.date) return;
                 const [y, m2, d2] = sl.date.split('-').map(Number);
                 if (y !== year || m2 - 1 !== month) return;
-                daysData[d2].calsIn    += SNACK_CAL_MAP[sl.food]      ?? 0;
+                daysData[d2].calsIn    += SNACK_CAL_ALL[sl.food]      ?? 0;
                 daysData[d2].proteinIn += SNACK_PROTEIN_ALL[sl.food]  ?? 0;
                 daysData[d2].hasLog = true;
             });
@@ -1216,12 +1169,7 @@
             const monName = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][month];
             document.getElementById('dayModalTitle').textContent = `${dowName}, ${monName} ${day}`;
 
-            const MEAL_CALS_M    = { 'Breakfast': 680, 'Lunch': 550, 'Dinner': 525 };
-            const MEAL_PROTEIN_M = { 'Breakfast': 45,  'Lunch': 50,  'Dinner': 42  };
-            const DRINK_CALS_M   = { shake: 300, latte: 107, skip: 0 };
-            const DRINK_PROT_M   = { shake: 36,  latte: 8,   skip: 0 };
-            const SNACK_CAL_M    = SNACK_CAL_ALL;
-            const tdee         = LIFT_DAYS.has(dow) ? 2900 : dow === 2 ? 2500 : 2750;
+            const tdee = getTDEE(dow);
 
             const rows = [];
             const dayStart = new Date(year, month, day).getTime();
@@ -1259,12 +1207,12 @@
                 if (!ml) return;
                 if (m.name === 'After-dinner shake') {
                     const choice = ml.choice ?? (ml.followed ? 'shake' : 'skip');
-                    const drinkCal = DRINK_CALS_M[choice] ?? 0;
+                    const drinkCal = DRINK_CALS[choice] ?? 0;
                     const drinkLabel = choice === 'shake' ? 'Protein Shake' : choice === 'latte' ? 'Vanilla Latte' : 'Skipped';
                     const drinkVal = drinkCal > 0 ? `${drinkLabel} · ${drinkCal} cal` : drinkLabel;
                     addRow('Optimal Drink', drinkVal, true);
                 } else {
-                    const mCal = MEAL_CALS_M[m.name] ?? 0;
+                    const mCal = MEAL_CALS[m.name] ?? 0;
                     const mStatus = ml.followed ? 'On plan' : 'Off plan';
                     addRow(m.name, `${mStatus} · ${mCal} cal`, ml.followed);
                 }
@@ -1274,7 +1222,7 @@
             [1, 2].forEach(slot => {
                 const sl = currentSnackLogs.find(l => l.date === dateStr && l.slot === slot);
                 if (!sl) return;
-                const sCal = sl.cal ?? SNACK_CAL_M[sl.food] ?? null;
+                const sCal = sl.cal ?? SNACK_CAL_ALL[sl.food] ?? null;
                 addRow(`Snack ${slot}`, sCal != null ? `${sl.food} · ${sCal} cal` : sl.food, true);
             });
 
@@ -1304,22 +1252,7 @@
             }
 
             // ── Calorie + protein summary ──
-            let calsIn = 0, proteinIn = 0;
-            currentMealLogs.filter(ml => ml.date === dateStr).forEach(ml => {
-                if (ml.meal === 'After-dinner shake') {
-                    const choice = ml.choice ?? (ml.followed ? 'shake' : 'skip');
-                    calsIn    += DRINK_CALS_M[choice] ?? 0;
-                    proteinIn += DRINK_PROT_M[choice] ?? 0;
-                } else {
-                    calsIn    += ml.followed ? (MEAL_CALS_M[ml.meal] ?? 0) : (ml.cal ?? MEAL_CALS_M[ml.meal] ?? 0);
-                    if (ml.followed) proteinIn += MEAL_PROTEIN_M[ml.meal] ?? 0;
-                }
-            });
-            currentSnackLogs.filter(sl => sl.date === dateStr).forEach(sl => {
-                calsIn    += SNACK_CAL_ALL[sl.food] ?? 0;
-                proteinIn += SNACK_PROTEIN_ALL[sl.food] ?? 0;
-            });
-            currentExtraCals.filter(e => e.date === dateStr).forEach(e => { calsIn += e.calories || 0; });
+            const { calsIn, proteinIn } = calcDayTotals(dateStr);
 
             if (calsIn > 0 || proteinIn > 0) {
                 const proteinTarget = 180;
