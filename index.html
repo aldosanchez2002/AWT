@@ -854,7 +854,7 @@
             const DRINK_CALS  = { shake: 300, latte: 107, skip: 0 };
             const SNACK_CAL_MAP = Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s.cal]));
             // TDEE estimates: Lift 2800, Cardio 2600, Rest 2400
-            const getTDEE = dow => LIFT_DAYS.has(dow) ? 2800 : dow === 2 ? 2400 : 2600;
+            const getTDEE = dow => LIFT_DAYS.has(dow) ? 2900 : dow === 2 ? 2500 : 2750;
 
             // Diet breaks
             logs.forEach(log => {
