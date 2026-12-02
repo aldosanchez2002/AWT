@@ -318,7 +318,7 @@
                     proteinIn += DRINK_PROTEINS[choice]  ?? 0;
                 } else {
                     calsIn    += ml.followed ? (MEAL_CALS[ml.meal] ?? 0) : (ml.cal ?? MEAL_CALS[ml.meal] ?? 0);
-                    if (ml.followed) proteinIn += MEAL_PROTEINS[ml.meal] ?? 0;
+                    proteinIn += ml.followed ? (MEAL_PROTEINS[ml.meal] ?? 0) : (ml.protein ?? 0);
                 }
             });
             currentSnackLogs.filter(sl => sl.date === dateStr).forEach(sl => {
@@ -1209,9 +1209,10 @@
                     const drinkVal = drinkCal > 0 ? `${drinkLabel} · ${drinkCal} cal` : drinkLabel;
                     addRow('Daily Drink', drinkVal, true);
                 } else {
-                    const mCal = MEAL_CALS[m.name] ?? 0;
+                    const mCal = ml.followed ? (MEAL_CALS[m.name] ?? 0) : (ml.cal ?? MEAL_CALS[m.name] ?? 0);
                     const mStatus = ml.followed ? 'On plan' : 'Off plan';
-                    addRow(m.name, `${mStatus} · ${mCal} cal`, ml.followed);
+                    const mProStr = !ml.followed && ml.protein ? ` · ${ml.protein}g protein` : '';
+                    addRow(m.name, `${mStatus} · ${mCal} cal${mProStr}`, ml.followed);
                 }
             });
 
