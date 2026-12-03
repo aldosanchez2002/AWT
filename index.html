@@ -255,7 +255,7 @@
     <script type="module">
         import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, collection, addDoc, doc, setDoc, onSnapshot, serverTimestamp, query, where, getDocs, deleteDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, collection, addDoc, doc, setDoc, onSnapshot, serverTimestamp, query, where, getDocs, deleteDoc, updateDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         const userFirebaseConfig = {
             apiKey: "AIzaSyD2tz4O41nHGlWii8tJJk9mDnwlWz7s4WI",
@@ -534,8 +534,7 @@
             const active = [], future = [], done = [];
 
             // ── Sleep — morning until logged or noon ──
-            const isSameDay = (ts) => { try { const d = ts?.toDate?.() ?? new Date(ts); return d.toDateString() === new Date().toDateString(); } catch { return false; } };
-            const sleepLogged = currentLogs.find(l => l.type === 'sleep' && (l.date === dateStr || (!l.date && isSameDay(l.timestamp))));
+            const sleepLogged = currentLogs.find(l => l.type === 'sleep' && l.date === dateStr);
             if (sleepLogged) {
                 const sleepOk = sleepLogged.hours >= 7;
                 done.push(completedItem('Sleep', `${sleepLogged.hours} hrs${sleepOk ? '' : ' ⚠ under 7h'}`, sleepOk, `undoLog('sleep_logs','${sleepLogged.id}')`));
@@ -554,7 +553,7 @@
             }
 
             // ── Weight — morning until logged or noon ──
-            const weightLogged = currentLogs.find(l => l.type === 'weight' && (l.date === dateStr || (!l.date && isSameDay(l.timestamp))));
+            const weightLogged = currentLogs.find(l => l.type === 'weight' && l.date === dateStr);
             if (weightLogged) {
                 done.push(completedItem('Weigh In', `${weightLogged.weight} lbs`, true, `undoLog('weight_logs','${weightLogged.id}')`));
             } else {
@@ -1443,9 +1442,24 @@
         // Render UI immediately so the app shows even before Firebase auth responds
         initUI();
 
+        async function backfillDateFields(uid) {
+            const tsToDate = ts => { try { return ts?.toDate?.() ?? new Date(ts); } catch { return null; } };
+            const fmtDate = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+            for (const col of ['sleep_logs', 'weight_logs']) {
+                const snap = await getDocs(query(collection(db, col), where('userId', '==', uid)));
+                for (const d of snap.docs) {
+                    const data = d.data();
+                    if (!data.date && data.timestamp) {
+                        const ts = tsToDate(data.timestamp);
+                        if (ts) await updateDoc(d.ref, { date: fmtDate(ts) });
+                    }
+                }
+            }
+        }
+
         const OWNER_ID = 'aldo_awt_owner';
         onAuthStateChanged(auth, u => {
-            if (u) { currentUser = { ...u, uid: OWNER_ID }; setupRealtimeLogs(); }
+            if (u) { currentUser = { ...u, uid: OWNER_ID }; backfillDateFields(OWNER_ID); setupRealtimeLogs(); }
         });
         signInAnonymously(auth);
     </script>
