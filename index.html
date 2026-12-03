@@ -534,7 +534,8 @@
             const active = [], future = [], done = [];
 
             // ── Sleep — morning until logged or noon ──
-            const sleepLogged = currentLogs.find(l => l.type === 'sleep' && l.date === dateStr);
+            const isSameDay = (ts) => { try { const d = ts?.toDate?.() ?? new Date(ts); return d.toDateString() === new Date().toDateString(); } catch { return false; } };
+            const sleepLogged = currentLogs.find(l => l.type === 'sleep' && (l.date === dateStr || (!l.date && isSameDay(l.timestamp))));
             if (sleepLogged) {
                 const sleepOk = sleepLogged.hours >= 7;
                 done.push(completedItem('Sleep', `${sleepLogged.hours} hrs${sleepOk ? '' : ' ⚠ under 7h'}`, sleepOk, `undoLog('sleep_logs','${sleepLogged.id}')`));
@@ -553,7 +554,7 @@
             }
 
             // ── Weight — morning until logged or noon ──
-            const weightLogged = currentLogs.find(l => l.type === 'weight' && l.date === dateStr);
+            const weightLogged = currentLogs.find(l => l.type === 'weight' && (l.date === dateStr || (!l.date && isSameDay(l.timestamp))));
             if (weightLogged) {
                 done.push(completedItem('Weigh In', `${weightLogged.weight} lbs`, true, `undoLog('weight_logs','${weightLogged.id}')`));
             } else {
