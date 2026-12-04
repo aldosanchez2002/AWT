@@ -83,7 +83,7 @@
                         <button onclick="togglePlan('breakfast')" class="w-full flex justify-between items-center p-3 text-left hover:bg-slate-50 transition-colors">
                             <span class="text-sm font-semibold text-slate-800">Breakfast</span>
                             <div class="flex items-center gap-2 shrink-0 ml-3">
-                                <span class="text-xs text-slate-400">~680 cal · ~45g</span>
+                                <span class="text-xs text-slate-400">~680 cal · 45g protein · 8g fiber</span>
                                 <span id="plan-chevron-breakfast" class="text-slate-300 text-[10px] transition-transform duration-200">▼</span>
                             </div>
                         </button>
@@ -98,7 +98,7 @@
                         <button onclick="togglePlan('lunch')" class="w-full flex justify-between items-center p-3 text-left hover:bg-slate-50 transition-colors">
                             <span class="text-sm font-semibold text-slate-800">Lunch</span>
                             <div class="flex items-center gap-2 shrink-0 ml-3">
-                                <span class="text-xs text-slate-400">~685 cal · ~64g</span>
+                                <span class="text-xs text-slate-400">~685 cal · 64g protein · 15g fiber</span>
                                 <span id="plan-chevron-lunch" class="text-slate-300 text-[10px] transition-transform duration-200">▼</span>
                             </div>
                         </button>
@@ -125,12 +125,12 @@
                         <button onclick="togglePlan('dinner')" class="w-full flex justify-between items-center p-3 text-left hover:bg-slate-50 transition-colors">
                             <span class="text-sm font-semibold text-slate-800">Dinner</span>
                             <div class="flex items-center gap-2 shrink-0 ml-3">
-                                <span class="text-xs text-slate-400">~525 cal · ~42g</span>
+                                <span class="text-xs text-slate-400">~555 cal · 44g protein · 6g fiber</span>
                                 <span id="plan-chevron-dinner" class="text-slate-300 text-[10px] transition-transform duration-200">▼</span>
                             </div>
                         </button>
                         <div id="plan-detail-dinner" class="hidden px-3 pb-3 border-t border-slate-100 bg-slate-50/50">
-                            <p class="text-xs text-slate-600 pt-2">1 cup white rice · ½ chicken breast · ½ cup broccoli</p>
+                            <p class="text-xs text-slate-600 pt-2">1 cup white rice · ½ chicken breast · 1 cup broccoli</p>
                         </div>
                     </div>
 
@@ -146,7 +146,7 @@
                         <div id="plan-detail-drink" class="hidden px-3 pb-3 border-t border-slate-100 bg-slate-50/50 space-y-1.5 pt-2">
                             <div class="flex justify-between items-center">
                                 <span class="text-xs text-slate-600">Vanilla Latte · 1 cup 1% milk</span>
-                                <span class="text-xs text-slate-400 shrink-0 ml-3">107 cal · 8g</span>
+                                <span class="text-xs text-slate-400 shrink-0 ml-3">107 cal · 8g protein</span>
                             </div>
                         </div>
                     </div>
@@ -163,23 +163,27 @@
                         <div id="plan-detail-snacks" class="hidden px-3 pb-3 border-t border-slate-100 bg-slate-50/50 space-y-1.5 pt-2">
                             <div class="flex justify-between items-center">
                                 <span class="text-xs text-slate-600">Carrots</span>
-                                <span class="text-xs text-slate-400">25 cal · 1g</span>
+                                <span class="text-xs text-slate-400">25 cal · 1g protein · 2g fiber</span>
                             </div>
                             <div class="flex justify-between items-center">
                                 <span class="text-xs text-slate-600">Cheese Stick</span>
-                                <span class="text-xs text-slate-400">80 cal · 7g</span>
+                                <span class="text-xs text-slate-400">80 cal · 7g protein</span>
                             </div>
                             <div class="flex justify-between items-center">
                                 <span class="text-xs text-slate-600">Greek Yogurt</span>
-                                <span class="text-xs text-slate-400">110 cal · 11g</span>
+                                <span class="text-xs text-slate-400">110 cal · 11g protein</span>
                             </div>
                             <div class="flex justify-between items-center">
                                 <span class="text-xs text-slate-600">10 Almonds</span>
-                                <span class="text-xs text-slate-400">70 cal · 3g</span>
+                                <span class="text-xs text-slate-400">70 cal · 3g protein · 1.5g fiber</span>
                             </div>
                             <div class="flex justify-between items-center">
                                 <span class="text-xs text-slate-600">1 Oreo</span>
-                                <span class="text-xs text-slate-400">53 cal · 0g</span>
+                                <span class="text-xs text-slate-400">53 cal</span>
+                            </div>
+                            <div class="flex justify-between items-center">
+                                <span class="text-xs text-slate-600">Apple</span>
+                                <span class="text-xs text-slate-400">95 cal · 4g fiber</span>
                             </div>
                         </div>
                     </div>
@@ -188,8 +192,9 @@
                         <div class="flex justify-between items-center">
                             <span class="text-sm font-bold text-slate-800">Daily total <span class="text-xs font-normal text-slate-400">(min–max)</span></span>
                             <div class="text-right shrink-0 ml-3">
-                                <span class="text-sm font-bold text-slate-800">1,940–2,217 cal</span>
-                                <span class="text-xs text-slate-500 block">151–181g protein</span>
+                                <span class="text-sm font-bold text-slate-800">1,970–2,247 cal</span>
+                                <span class="text-xs text-slate-500 block">153–183g protein</span>
+                                <span class="text-xs text-slate-500 block">29–37g fiber</span>
                             </div>
                         </div>
                     </div>

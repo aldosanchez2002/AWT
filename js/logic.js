@@ -1,6 +1,7 @@
 // Pure logic shared by the app and the unit tests. No DOM, no Firebase.
 
 export const PROTEIN_TARGET = 160;
+export const FIBER_TARGET   = 38;
 
 export const MEALS = [
     { name: 'Breakfast',          start: 6,  end: 11 },
@@ -12,31 +13,32 @@ export const DRINK = 'After-dinner shake';
 
 // Plan values by effective date, so changing the plan never rewrites past days.
 export const MEAL_PLAN = {
-    Breakfast: [{ from: '', cal: 680, protein: 45 }],
-    Lunch:     [{ from: '', cal: 925, protein: 95 },   // 10 oz arrachera + salad
-                { from: '2026-12-05', cal: 685, protein: 64 }], // 6 oz arrachera + salad
-    Dinner:    [{ from: '', cal: 525, protein: 42 }],
+    Breakfast: [{ from: '', cal: 680, protein: 45, fiber: 8 }],
+    Lunch:     [{ from: '', cal: 925, protein: 95, fiber: 15 },             // 10 oz arrachera + salad
+                { from: '2026-12-05', cal: 685, protein: 64, fiber: 15 }],  // 6 oz arrachera + salad
+    Dinner:    [{ from: '', cal: 525, protein: 42, fiber: 3 },              // white rice, ½ cup broccoli
+                { from: '2026-12-05', cal: 555, protein: 44, fiber: 6 }],   // white rice, 1 cup broccoli
 };
 export const planFor = (meal, date) => {
     const entries = MEAL_PLAN[meal] ?? [];
-    return (date ? entries.filter(p => p.from <= date) : entries).at(-1) ?? { cal: 0, protein: 0 };
+    return (date ? entries.filter(p => p.from <= date) : entries).at(-1) ?? { cal: 0, protein: 0, fiber: 0 };
 };
-export const MEAL_CALS     = Object.fromEntries(Object.keys(MEAL_PLAN).map(m => [m, planFor(m).cal]));
-export const MEAL_PROTEINS = Object.fromEntries(Object.keys(MEAL_PLAN).map(m => [m, planFor(m).protein]));
+export const MEAL_CALS = Object.fromEntries(Object.keys(MEAL_PLAN).map(m => [m, planFor(m).cal]));
 
 // shake is no longer offered in the picker but stays here so past shake logs keep counting.
 export const DRINK_OPTIONS = {
-    shake: { label: 'Protein Shake', cal: 300, protein: 36 },
-    latte: { label: 'Vanilla Latte', cal: 107, protein: 8  },
-    skip:  { label: 'Skipped',       cal: 0,   protein: 0  },
+    shake: { label: 'Protein Shake', cal: 300, protein: 36, fiber: 0 },
+    latte: { label: 'Vanilla Latte', cal: 107, protein: 8,  fiber: 0 },
+    skip:  { label: 'Skipped',       cal: 0,   protein: 0,  fiber: 0 },
 };
 
 export const SNACK_OPTIONS = [
-    { name: 'Carrots',      cal: 25,  protein: 1  },
-    { name: 'Cheese Stick', cal: 80,  protein: 7  },
-    { name: 'Greek Yogurt', cal: 110, protein: 11 },
-    { name: '10 Almonds',   cal: 70,  protein: 3  },
-    { name: '1 Oreo',       cal: 53,  protein: 0  },
+    { name: 'Carrots',      cal: 25,  protein: 1,  fiber: 2   },
+    { name: 'Cheese Stick', cal: 80,  protein: 7,  fiber: 0   },
+    { name: 'Greek Yogurt', cal: 110, protein: 11, fiber: 0   },
+    { name: '10 Almonds',   cal: 70,  protein: 3,  fiber: 1.5 },
+    { name: '1 Oreo',       cal: 53,  protein: 0,  fiber: 0   },
+    { name: 'Apple',        cal: 95,  protein: 0,  fiber: 4   },
 ];
 const SNACKS_BY_NAME = Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s]));
 
@@ -83,24 +85,25 @@ export const drinkChoice = ml => ml.choice ?? (ml.followed ? 'shake' : 'skip');
 export const mealMacros = ml => {
     if (ml.meal === DRINK) {
         const d = DRINK_OPTIONS[drinkChoice(ml)] ?? DRINK_OPTIONS.skip;
-        return { cal: d.cal, protein: d.protein };
+        return { cal: d.cal, protein: d.protein, fiber: d.fiber };
     }
     const plan = planFor(ml.meal, ml.date);
-    if (ml.followed) return { cal: plan.cal, protein: plan.protein };
-    return { cal: ml.cal ?? plan.cal, protein: ml.protein ?? 0 };
+    if (ml.followed) return { cal: plan.cal, protein: plan.protein, fiber: plan.fiber };
+    return { cal: ml.cal ?? plan.cal, protein: ml.protein ?? 0, fiber: ml.fiber ?? 0 };
 };
 
 export const snackMacros = sl => {
     const s = SNACKS_BY_NAME[sl.food];
-    return { cal: s?.cal ?? sl.cal ?? 0, protein: s?.protein ?? sl.protein ?? 0 };
+    return { cal: s?.cal ?? sl.cal ?? 0, protein: s?.protein ?? sl.protein ?? 0, fiber: s?.fiber ?? sl.fiber ?? 0 };
 };
 
 export function calcDayTotals(dateStr, meals = [], snacks = [], extras = []) {
-    let calsIn = 0, proteinIn = 0, entries = 0;
-    for (const ml of meals)  if (ml.date === dateStr) { const m = mealMacros(ml);  calsIn += m.cal; proteinIn += m.protein; entries++; }
-    for (const sl of snacks) if (sl.date === dateStr) { const s = snackMacros(sl); calsIn += s.cal; proteinIn += s.protein; entries++; }
-    for (const e of extras)  if (e.date === dateStr)  { calsIn += e.calories || 0; entries++; }
-    return { calsIn, proteinIn, entries };
+    let calsIn = 0, proteinIn = 0, fiberIn = 0, entries = 0;
+    const add = m => { calsIn += m.cal; proteinIn += m.protein; fiberIn += m.fiber; entries++; };
+    for (const ml of meals)  if (ml.date === dateStr) add(mealMacros(ml));
+    for (const sl of snacks) if (sl.date === dateStr) add(snackMacros(sl));
+    for (const e of extras)  if (e.date === dateStr)  add({ cal: e.calories || 0, protein: 0, fiber: 0 });
+    return { calsIn, proteinIn, fiberIn: Math.round(fiberIn), entries };
 }
 
 export const tdeeFor = workoutLog => WORKOUTS[workoutLog?.workoutType]?.tdee ?? BASE_TDEE;

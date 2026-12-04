@@ -2,7 +2,7 @@
         import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, collection, addDoc, doc, setDoc, onSnapshot, serverTimestamp, query, where, deleteDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
         import {
-            PROTEIN_TARGET, MEALS, DRINK, planFor, DRINK_OPTIONS, SNACK_OPTIONS, WORKOUTS,
+            PROTEIN_TARGET, FIBER_TARGET, MEALS, DRINK, planFor, DRINK_OPTIONS, SNACK_OPTIONS, WORKOUTS,
             dateKey, ymd, todayStr, parseDateKey, getLogDate, getMillis, normalizeLog,
             drinkChoice, mealMacros, snackMacros, calcDayTotals as calcTotals, tdeeFor, fmtNet, average, validateWrite,
         } from './logic.js';
@@ -101,15 +101,12 @@
         function renderTodayStats(dateStr, tdee) {
             const el = document.getElementById('today-stats');
             if (!el) return;
-            const { calsIn, proteinIn } = calcDayTotals(dateStr);
-            const proteinTarget = PROTEIN_TARGET;
+            const { calsIn, proteinIn, fiberIn } = calcDayTotals(dateStr);
             if (calsIn === 0 && proteinIn === 0) { el.innerHTML = ''; return; }
             const net      = calsIn - tdee;
             const netLabel = fmtNet(net);
             const calColor = net <= 0 ? 'text-emerald-600' : 'text-rose-500';
             const calBar   = net <= 0 ? 'bg-emerald-400' : 'bg-rose-400';
-            const proColor = proteinIn >= proteinTarget ? 'text-emerald-600' : 'text-amber-500';
-            const proBar   = proteinIn >= proteinTarget ? 'bg-emerald-400' : 'bg-amber-400';
             el.innerHTML = `
                 <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
                     <div>
@@ -119,14 +116,20 @@
                         </div>
                         ${progressBar(calsIn, tdee, calBar)}
                     </div>
-                    <div>
-                        <div class="flex justify-between text-xs mb-1">
-                            <span class="text-slate-500 font-medium">Protein <span class="font-bold text-slate-700">${proteinIn}g</span> / ~${proteinTarget}g</span>
-                            <span class="font-semibold ${proColor}">${proteinIn >= proteinTarget ? 'Goal met!' : `${proteinTarget - proteinIn}g to go`}</span>
-                        </div>
-                        ${progressBar(proteinIn, proteinTarget, proBar)}
-                    </div>
+                    ${goalBar('Protein', proteinIn, PROTEIN_TARGET)}
+                    ${goalBar('Fiber', fiberIn, FIBER_TARGET)}
                 </div>`;
+        }
+
+        function goalBar(label, value, target) {
+            const met = value >= target;
+            return `<div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="text-slate-500 font-medium">${label} <span class="font-bold text-slate-700">${value}g</span> / ~${target}g</span>
+                            <span class="font-semibold ${met ? 'text-emerald-600' : 'text-amber-500'}">${met ? 'Goal met!' : `${target - value}g to go`}</span>
+                        </div>
+                        ${progressBar(value, target, met ? 'bg-emerald-400' : 'bg-amber-400')}
+                    </div>`;
         }
 
         function renderWeeklySummary() {
@@ -142,16 +145,18 @@
             let mealsOnPlan = 0, mealsLogged = 0;
             currentMealLogs.filter(ml => weekDates.has(ml.date) && ml.meal !== DRINK).forEach(ml => { mealsLogged++; if (ml.followed) mealsOnPlan++; });
             // Avg deficit + avg protein
-            const dailyNets = [], dailyProteins = [];
+            const dailyNets = [], dailyProteins = [], dailyFibers = [];
             days.forEach(d => {
                 if (d > today) return;
-                const { calsIn, proteinIn } = calcDayTotals(ymd(d));
+                const { calsIn, proteinIn, fiberIn } = calcDayTotals(ymd(d));
                 if (calsIn === 0 && proteinIn === 0) return;
                 if (calsIn > 0) dailyNets.push(calsIn - getActualTDEE(ymd(d)));
                 if (proteinIn > 0) dailyProteins.push(proteinIn);
+                dailyFibers.push(fiberIn);
             });
             const avgNet = average(dailyNets);
             const avgProtein = average(dailyProteins);
+            const avgFiber = average(dailyFibers);
             // Protein streak (consecutive days at target going back from today)
             let proteinStreak = 0;
             const checkDate = new Date(today);
@@ -192,6 +197,7 @@
                             <span class="text-[10px] text-slate-400 mt-0.5">${dailyNets.length} days tracked</span>
                         </div>
                         ${tile('Avg protein', avgProtein ? `${avgProtein}g` : '—', avgProtein ? `${dailyProteins.length} days tracked` : 'nothing logged')}
+                        ${tile('Avg fiber', avgFiber != null ? `${avgFiber}g` : '—', avgFiber != null ? `target ${FIBER_TARGET}g` : 'nothing logged', avgFiber >= FIBER_TARGET ? 'text-emerald-600' : null)}
                         ${tile('Protein streak', proteinStreak ? `${proteinStreak}d` : '—', proteinStreak ? `≥${PROTEIN_TARGET}g days in a row` : 'no streak yet', streakColor)}
                         ${tile('Workouts', wLogs.length ? `${liftDays}L · ${walkDays}W · ${restDays}R` : '—', wLogs.length ? 'lift · walk · rest' : 'nothing logged')}
                         ${tile('Avg sleep', avgSleep ? `${avgSleep} hrs` : '—', avgSleep ? `${sleepLogs.length} nights` : 'nothing logged')}
@@ -328,6 +334,11 @@
                                 <input type="number" id="offPlanProtein" value="${planFor(m.name, dateStr).protein}" min="0"
                                     class="flex-1 p-2 border border-slate-300 rounded-lg bg-white text-sm text-center focus:outline-none focus:ring-2 focus:ring-orange-300">
                             </div>
+                            <div class="flex items-center gap-2 mb-2">
+                                <label class="text-xs text-slate-500 shrink-0">Est. fiber (g)</label>
+                                <input type="number" id="offPlanFiber" value="0" min="0"
+                                    class="flex-1 p-2 border border-slate-300 rounded-lg bg-white text-sm text-center focus:outline-none focus:ring-2 focus:ring-orange-300">
+                            </div>
                             <div class="flex gap-2">
                                 <button onclick="saveOffPlanMeal('${m.name}')" class="flex-1 py-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold rounded-lg transition-colors">Save</button>
                                 <button onclick="skipOffPlanNote('${m.name}')" class="flex-1 py-1.5 border border-slate-200 text-slate-500 text-xs font-semibold rounded-lg hover:bg-slate-100 transition-colors">Skip note</button>
@@ -433,6 +444,7 @@
             const prevOffPlan        = document.getElementById('offPlanInput')?.value;
             const prevOffPlanCal     = document.getElementById('offPlanCal')?.value;
             const prevOffPlanProtein = document.getElementById('offPlanProtein')?.value;
+            const prevOffPlanFiber   = document.getElementById('offPlanFiber')?.value;
             const prevExtraNote  = document.getElementById('extraCalNote')?.value;
             const prevExtraAmt   = document.getElementById('extraCalAmount')?.value;
 
@@ -449,6 +461,7 @@
             if (prevOffPlan        && document.getElementById('offPlanInput'))    document.getElementById('offPlanInput').value    = prevOffPlan;
             if (prevOffPlanCal     && document.getElementById('offPlanCal'))      document.getElementById('offPlanCal').value      = prevOffPlanCal;
             if (prevOffPlanProtein && document.getElementById('offPlanProtein'))  document.getElementById('offPlanProtein').value  = prevOffPlanProtein;
+            if (prevOffPlanFiber   && document.getElementById('offPlanFiber'))    document.getElementById('offPlanFiber').value    = prevOffPlanFiber;
             if (prevExtraNote && document.getElementById('extraCalNote'))   document.getElementById('extraCalNote').value   = prevExtraNote;
             if (prevExtraAmt  && document.getElementById('extraCalAmount')) document.getElementById('extraCalAmount').value = prevExtraAmt;
 
@@ -699,12 +712,12 @@
             unsubscribers.push(onSnapshot(q('extra_cal_logs'), s => { extraCalLogs     = s.docs.map(d => normDoc(d, 'extra_cal')); refresh(); }));
         }
 
-        window.saveMealLog = async (mealName, followed, notes = '', cal = null, protein = null) => {
+        window.saveMealLog = async (mealName, followed, notes = '', cal = null, protein = null, fiber = null) => {
             if (!currentUser) return;
             const dateStr = todayStr();
             const docId   = `${currentUser.uid}_${dateStr}_${mealName.replace(/\s+/g,'_')}`;
-            const macros  = mealMacros({ meal: mealName, date: dateStr, followed, cal: cal ?? undefined, protein: protein ?? undefined });
-            const data    = { meal: mealName, date: dateStr, followed, notes, userId: currentUser.uid, timestamp: serverTimestamp(), cal: macros.cal, protein: macros.protein };
+            const macros  = mealMacros({ meal: mealName, date: dateStr, followed, cal: cal ?? undefined, protein: protein ?? undefined, fiber: fiber ?? undefined });
+            const data    = { meal: mealName, date: dateStr, followed, notes, userId: currentUser.uid, timestamp: serverTimestamp(), ...macros };
             const ref = doc(db, 'meal_logs', docId);
             await dbOp(async () => {
                 validateWrite('meal_logs', data);
@@ -720,7 +733,7 @@
             const notes   = document.getElementById('offPlanInput')?.value.trim() ?? '';
             const num     = id => { const v = parseInt(document.getElementById(id)?.value); return isFinite(v) && v >= 0 ? v : null; };
             offPlanPendingMeal = null;
-            await saveMealLog(mealName, false, notes, num('offPlanCal'), num('offPlanProtein'));
+            await saveMealLog(mealName, false, notes, num('offPlanCal'), num('offPlanProtein'), num('offPlanFiber'));
         };
 
         window.skipOffPlanNote = async (mealName) => {
@@ -750,7 +763,7 @@
             const ref = doc(db, 'meal_logs', docId);
             const opt = DRINK_OPTIONS[choice];
             await dbOp(async () => {
-                const drinkData = { meal: DRINK, choice, date: dateStr, followed: choice === 'shake', notes: '', cal: opt.cal, protein: opt.protein, userId: currentUser.uid, timestamp: serverTimestamp() };
+                const drinkData = { meal: DRINK, choice, date: dateStr, followed: choice === 'shake', notes: '', cal: opt.cal, protein: opt.protein, fiber: opt.fiber, userId: currentUser.uid, timestamp: serverTimestamp() };
                 validateWrite('meal_logs', drinkData);
                 await setDoc(ref, drinkData);
                 showToast(choice === 'skip' ? 'Daily drink skipped.' : `${opt.label} logged!`, () => deleteDoc(ref));
@@ -763,8 +776,8 @@
             const docId   = `${currentUser.uid}_${dateStr}_snack${slot}`;
             const ref = doc(db, 'snack_logs', docId);
             await dbOp(async () => {
-                const { cal, protein } = snackMacros({ food });
-                const snackData = { slot, food, cal, protein, date: dateStr, userId: currentUser.uid, timestamp: serverTimestamp() };
+                const { cal, protein, fiber } = snackMacros({ food });
+                const snackData = { slot, food, cal, protein, fiber, date: dateStr, userId: currentUser.uid, timestamp: serverTimestamp() };
                 validateWrite('snack_logs', snackData);
                 await setDoc(ref, snackData);
                 showToast(`Snack ${slot}: ${food}`, () => deleteDoc(ref));
@@ -859,7 +872,7 @@
         window.editDayRow = (type, docId, year, month, day) => {
             if (type === 'meal') {
                 const ml = currentMealLogs.find(l => l.id === docId);
-                _dayEditState = { type, docId, year, month, day, data: ml ? { cal: ml.cal, protein: ml.protein, notes: ml.notes, meal: ml.meal, followed: ml.followed } : {} };
+                _dayEditState = { type, docId, year, month, day, data: ml ? { cal: ml.cal, protein: ml.protein, fiber: ml.fiber, notes: ml.notes, meal: ml.meal, followed: ml.followed } : {} };
             } else if (type === 'sleep') {
                 const sl = currentLogs.find(l => l.id === docId && l.type === 'sleep');
                 _dayEditState = { type, docId, year, month, day, data: { hours: sl?.hours } };
@@ -876,14 +889,17 @@
             if (type === 'meal') {
                 const calVal = document.getElementById('deCalEdit')?.value;
                 const proVal = document.getElementById('deProteinEdit')?.value;
+                const fibVal = document.getElementById('deFiberEdit')?.value;
                 const notesVal = document.getElementById('deNotesEdit')?.value.trim() ?? '';
                 const cal = calVal !== '' && calVal != null ? parseInt(calVal) : undefined;
                 const protein = proVal !== '' && proVal != null ? parseInt(proVal) : undefined;
+                const fiber = fibVal !== '' && fibVal != null ? parseInt(fibVal) : undefined;
                 const existing = currentMealLogs.find(l => l.id === docId);
                 if (existing) {
                     const update = { ...existing };
                     if (cal != null && !isNaN(cal)) update.cal = cal;
                     if (protein != null && !isNaN(protein)) update.protein = protein;
+                    if (fiber != null && !isNaN(fiber)) update.fiber = fiber;
                     update.notes = notesVal;
                     update.timestamp = serverTimestamp();
                     delete update.id;
@@ -939,9 +955,9 @@
                 if (m.name === DRINK) {
                     addRow('Daily Drink', drinkLabel(ml), true);
                 } else {
-                    const { cal: mCal, protein: mPro } = mealMacros(ml);
+                    const { cal: mCal, protein: mPro, fiber: mFib } = mealMacros(ml);
                     const mStatus = ml.followed ? 'On plan' : 'Off plan';
-                    const mProStr = !ml.followed && mPro ? ` · ${mPro}g protein` : '';
+                    const mProStr = !ml.followed ? `${mPro ? ` · ${mPro}g protein` : ''}${mFib ? ` · ${mFib}g fiber` : ''}` : '';
                     const mEditFn = !ml.followed ? `editDayRow('meal','${ml.id}',${year},${month},${day})` : null;
                     addRow(m.name, `${mStatus} · ${mCal} cal${mProStr}`, ml.followed, mEditFn);
                 }
@@ -985,15 +1001,25 @@
             }
 
             // ── Calorie + protein summary ──
-            const { calsIn, proteinIn } = calcDayTotals(dateStr);
+            const { calsIn, proteinIn, fiberIn } = calcDayTotals(dateStr);
 
             if (calsIn > 0 || proteinIn > 0) {
-                const proteinTarget = PROTEIN_TARGET;
-                const proMet    = proteinIn >= proteinTarget;
-                const proColor  = proMet ? 'text-emerald-600' : 'text-amber-500';
-                const proBar    = proMet ? 'bg-emerald-400' : 'bg-amber-400';
-                const proPct    = Math.min(100, Math.round(proteinIn / proteinTarget * 100));
-                const proLabel  = proMet ? 'Goal met!' : `${proteinTarget - proteinIn}g to go`;
+                const goalBlock = (label, value, target) => {
+                    const met = value >= target;
+                    return `<div>
+                            <div class="flex justify-between items-baseline mb-1">
+                                <span class="text-xs font-bold text-slate-500 uppercase tracking-wide">${label}</span>
+                                <span class="text-xs font-bold ${met ? 'text-emerald-600' : 'text-amber-500'}">${met ? 'Goal met!' : `${target - value}g to go`}</span>
+                            </div>
+                            <div class="flex justify-between text-xs text-slate-500 mb-1.5">
+                                <span>Consumed <span class="font-semibold text-slate-700">${value}g</span></span>
+                                <span>Target <span class="font-semibold text-slate-700">${target}g</span></span>
+                            </div>
+                            <div class="w-full bg-slate-200 rounded-full h-2">
+                                <div class="${met ? 'bg-emerald-400' : 'bg-amber-400'} h-2 rounded-full transition-all" style="width:${Math.min(100, Math.round(value / target * 100))}%"></div>
+                            </div>
+                        </div>`;
+                };
                 let calBlock = '';
                 if (calsIn > 0) {
                     const net      = calsIn - tdee;
@@ -1019,18 +1045,9 @@
                 rows.unshift(`
                     <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 mb-1">
                         ${calBlock}
-                        <div>
-                            <div class="flex justify-between items-baseline mb-1">
-                                <span class="text-xs font-bold text-slate-500 uppercase tracking-wide">Protein</span>
-                                <span class="text-xs font-bold ${proColor}">${proLabel}</span>
-                            </div>
-                            <div class="flex justify-between text-xs text-slate-500 mb-1.5">
-                                <span>Consumed <span class="font-semibold text-slate-700">${proteinIn}g</span></span>
-                                <span>Target <span class="font-semibold text-slate-700">${proteinTarget}g</span></span>
-                            </div>
-                            <div class="w-full bg-slate-200 rounded-full h-2">
-                                <div class="${proBar} h-2 rounded-full transition-all" style="width:${proPct}%"></div>
-                            </div>
+                        <div class="space-y-3">
+                            ${goalBlock('Protein', proteinIn, PROTEIN_TARGET)}
+                            ${goalBlock('Fiber', fiberIn, FIBER_TARGET)}
                         </div>
                     </div>`);
             }
@@ -1044,6 +1061,7 @@
                         <p class="text-xs font-bold text-orange-700 uppercase tracking-wide">Edit ${data.meal || 'meal'}</p>
                         <div class="flex gap-2"><label class="text-xs text-slate-500 w-20 shrink-0 self-center">Calories</label><input id="deCalEdit" type="number" value="${data.cal ?? ''}" min="0" class="flex-1 p-1.5 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-orange-300"></div>
                         <div class="flex gap-2"><label class="text-xs text-slate-500 w-20 shrink-0 self-center">Protein (g)</label><input id="deProteinEdit" type="number" value="${data.protein ?? ''}" min="0" class="flex-1 p-1.5 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-orange-300"></div>
+                        <div class="flex gap-2"><label class="text-xs text-slate-500 w-20 shrink-0 self-center">Fiber (g)</label><input id="deFiberEdit" type="number" value="${data.fiber ?? ''}" min="0" class="flex-1 p-1.5 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-orange-300"></div>
                         <div class="flex gap-2"><label class="text-xs text-slate-500 w-20 shrink-0 self-center">Notes</label><input id="deNotesEdit" type="text" value="${escapeHtml(data.notes || '')}" class="flex-1 p-1.5 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-orange-300"></div>
                         <div class="flex gap-2 pt-1"><button onclick="saveDayEdit()" class="flex-1 py-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold rounded-lg">Save</button><button onclick="cancelDayEdit(${year},${month},${day})" class="flex-1 py-1.5 border border-slate-200 text-slate-500 text-xs rounded-lg hover:bg-slate-100">Cancel</button></div>
                     </div>`;

@@ -80,22 +80,22 @@ describe('normalizeLog', () => {
 
 describe('mealMacros', () => {
     test('on-plan meals use the plan in effect on that date, ignoring stored fields', () => {
-        assert.deepEqual(mealMacros({ meal: 'Lunch', date: '2026-12-04', followed: true, cal: 550, protein: 50 }), { cal: 925, protein: 95 });
-        assert.deepEqual(mealMacros({ meal: 'Lunch', date: '2026-12-05', followed: true }), { cal: 685, protein: 64 });
+        assert.deepEqual(mealMacros({ meal: 'Lunch', date: '2026-12-04', followed: true, cal: 550, protein: 50 }), { cal: 925, protein: 95, fiber: 15 });
+        assert.deepEqual(mealMacros({ meal: 'Lunch', date: '2026-12-05', followed: true }), { cal: 685, protein: 64, fiber: 15 });
     });
     test('off-plan fallback cal follows the plan in effect on that date', () => {
         assert.equal(mealMacros({ meal: 'Lunch', date: '2026-11-01', followed: false }).cal, 925);
         assert.equal(mealMacros({ meal: 'Lunch', date: '2027-01-01', followed: false }).cal, 685);
     });
     test('off-plan uses stored values', () => {
-        assert.deepEqual(mealMacros({ meal: 'Dinner', followed: false, cal: 900, protein: 75 }), { cal: 900, protein: 75 });
+        assert.deepEqual(mealMacros({ meal: 'Dinner', followed: false, cal: 900, protein: 75, fiber: 6 }), { cal: 900, protein: 75, fiber: 6 });
     });
-    test('off-plan without stored cal falls back to plan cal and 0 protein', () => {
-        assert.deepEqual(mealMacros({ meal: 'Dinner', followed: false }), { cal: MEAL_CALS.Dinner, protein: 0 });
+    test('off-plan without stored values falls back to plan cal, 0 protein, 0 fiber', () => {
+        assert.deepEqual(mealMacros({ meal: 'Dinner', followed: false }), { cal: MEAL_CALS.Dinner, protein: 0, fiber: 0 });
     });
     test('drink uses the choice', () => {
-        assert.deepEqual(mealMacros({ meal: 'After-dinner shake', choice: 'latte' }), { cal: 107, protein: 8 });
-        assert.deepEqual(mealMacros({ meal: 'After-dinner shake', choice: 'skip' }), { cal: 0, protein: 0 });
+        assert.deepEqual(mealMacros({ meal: 'After-dinner shake', choice: 'latte' }), { cal: 107, protein: 8, fiber: 0 });
+        assert.deepEqual(mealMacros({ meal: 'After-dinner shake', choice: 'skip' }), { cal: 0, protein: 0, fiber: 0 });
     });
     test('drink with no choice: followed → shake, else skip', () => {
         assert.equal(mealMacros({ meal: 'After-dinner shake', followed: true }).cal, 300);
@@ -113,22 +113,26 @@ describe('planFor', () => {
         assert.equal(planFor('Lunch', '2026-12-05').cal, 685);
     });
     test('unknown meal returns zeros', () => {
-        assert.deepEqual(planFor('Brunch', D), { cal: 0, protein: 0 });
+        assert.deepEqual(planFor('Brunch', D), { cal: 0, protein: 0, fiber: 0 });
+    });
+    test('dinner fiber rises with the 1 cup broccoli change', () => {
+        assert.equal(planFor('Dinner', '2026-12-04').fiber, 3);
+        assert.equal(planFor('Dinner', '2026-12-05').fiber, 6);
     });
 });
 
 describe('snackMacros', () => {
     test('every snack option resolves from the catalogue', () => {
-        for (const s of SNACK_OPTIONS) assert.deepEqual(snackMacros({ food: s.name }), { cal: s.cal, protein: s.protein });
+        for (const s of SNACK_OPTIONS) assert.deepEqual(snackMacros({ food: s.name }), { cal: s.cal, protein: s.protein, fiber: s.fiber });
     });
     test('unknown snack falls back to stored values', () => {
-        assert.deepEqual(snackMacros({ food: 'Retired snack', cal: 90, protein: 4 }), { cal: 90, protein: 4 });
+        assert.deepEqual(snackMacros({ food: 'Retired snack', cal: 90, protein: 4, fiber: 1 }), { cal: 90, protein: 4, fiber: 1 });
     });
 });
 
 describe('calcDayTotals', () => {
     test('empty day', () => {
-        assert.deepEqual(calcDayTotals(D), { calsIn: 0, proteinIn: 0, entries: 0 });
+        assert.deepEqual(calcDayTotals(D), { calsIn: 0, proteinIn: 0, fiberIn: 0, entries: 0 });
     });
     test('ignores other dates', () => {
         assert.equal(calcDayTotals(D, [{ date: '2026-12-01', meal: 'Breakfast', followed: true }]).entries, 0);
@@ -137,6 +141,10 @@ describe('calcDayTotals', () => {
         const r = calcDayTotals(D, [], [], [{ date: D, calories: 200 }, { date: D, calories: 150 }]);
         assert.equal(r.calsIn, 350);
         assert.equal(r.proteinIn, 0);
+    });
+    test('fiber sums meals and snacks and is rounded', () => {
+        const r = calcDayTotals('2026-12-05', [{ date: '2026-12-05', meal: 'Dinner', followed: true }], [{ date: '2026-12-05', food: '10 Almonds', slot: 1 }]);
+        assert.equal(r.fiberIn, 8); // 6 + 1.5 → 7.5 → 8
     });
     test('a skipped drink alone still counts as a logged entry', () => {
         assert.equal(calcDayTotals(D, [{ date: D, meal: 'After-dinner shake', choice: 'skip' }]).entries, 1);
