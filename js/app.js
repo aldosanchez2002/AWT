@@ -63,7 +63,13 @@
         let offPlanPendingMeal = null;
         const MEAL_CALS  = { 'Breakfast': 680, 'Lunch': 925, 'Dinner': 525 };
         const DRINK_CALS = { shake: 300, latte: 107, skip: 0 };
-        const getTDEE    = dow => LIFT_DAYS.has(dow) ? 2900 : dow === 2 ? 2500 : 2750;
+        const getTDEE       = dow => LIFT_DAYS.has(dow) ? 2900 : dow === 2 ? 2500 : 2750;
+        const getActualTDEE = dateStr => {
+            const wLog = currentLogs.find(l => l.type === 'workout_session' && l.date === dateStr);
+            if (wLog) return wLog.workoutType === 'lift_walk' ? 2900 : wLog.workoutType === 'walk' ? 2750 : 2500;
+            const [y, m, d] = dateStr.split('-').map(Number);
+            return getTDEE(new Date(y, m - 1, d).getDay());
+        };
         const padDate    = s => { if (!s) return s; const [y,m,d] = s.split('-').map(Number); return `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`; };
         const todayStr   = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
         const dbOp       = async (fn) => { try { await fn(); } catch(e) { showToast('DB Error: ' + e.message); } };
@@ -193,7 +199,7 @@
                 if (d > today) return;
                 const { calsIn, proteinIn } = calcDayTotals(fmt(d));
                 if (calsIn === 0 && proteinIn === 0) return;
-                if (calsIn > 0) dailyNets.push(calsIn - getTDEE(d.getDay()));
+                if (calsIn > 0) dailyNets.push(calsIn - getActualTDEE(fmt(d)));
                 if (proteinIn > 0) dailyProteins.push(proteinIn);
             });
             const avgNet = dailyNets.length ? Math.round(dailyNets.reduce((a,b)=>a+b,0)/dailyNets.length) : null;
@@ -506,7 +512,7 @@
             if (prevExtraNote && document.getElementById('extraCalNote'))   document.getElementById('extraCalNote').value   = prevExtraNote;
             if (prevExtraAmt  && document.getElementById('extraCalAmount')) document.getElementById('extraCalAmount').value = prevExtraAmt;
 
-            renderTodayStats(dateStr, getTDEE(now.getDay()));
+            renderTodayStats(dateStr, getActualTDEE(dateStr));
         }
 
         // ── App init ───────────────────────────────────────────────
@@ -928,8 +934,8 @@
                 let scoreHtml = '';
 
                 if (!isFuture && d.hasLog) {
-                    const dow  = new Date(year, month, i).getDay();
-                    const tdee = getTDEE(dow);
+                    const calDateStr = `${year}-${String(month+1).padStart(2,'0')}-${String(i).padStart(2,'0')}`;
+                    const tdee = getActualTDEE(calDateStr);
                     const net  = d.calsIn - tdee;
                     const label = (net > 0 ? '+' : '') + net;
                     if      (net <= -400) colorCls = 'bg-emerald-100 border-emerald-300 text-emerald-800';
@@ -1041,7 +1047,7 @@
             const monName = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][month];
             document.getElementById('dayModalTitle').textContent = `${dowName}, ${monName} ${day}`;
 
-            const tdee = getTDEE(dow);
+            const tdee = getActualTDEE(`${year}-${String(month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`);
 
             const rows = [];
             const dayStart = new Date(year, month, day).getTime();
