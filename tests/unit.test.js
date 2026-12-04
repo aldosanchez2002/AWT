@@ -436,3 +436,42 @@ describe('avgProtein', () => {
         assert.equal(avgProtein([100, 101]), 101);
     });
 });
+
+describe('validateWrite', () => {
+    const WRITE_SCHEMA = {
+        meal_logs:  { meal: 'string', date: 'string', followed: 'boolean', userId: 'string', cal: 'number', protein: 'number' },
+        sleep_logs: { hours: 'number', date: 'string', userId: 'string' },
+    };
+    function validateWrite(colName, data) {
+        const schema = WRITE_SCHEMA[colName];
+        if (!schema) return;
+        for (const [field, type] of Object.entries(schema)) {
+            if (data[field] == null) throw new Error(`${colName}: missing '${field}'`);
+            if (typeof data[field] !== type) throw new Error(`${colName}: '${field}' must be ${type}`);
+            if (type === 'number' && !isFinite(data[field])) throw new Error(`${colName}: '${field}' is not finite`);
+        }
+    }
+
+    test('passes valid meal_log', () => {
+        assert.doesNotThrow(() => validateWrite('meal_logs', { meal: 'Lunch', date: '2026-12-04', followed: true, userId: 'u1', cal: 925, protein: 95 }));
+    });
+    test('throws on missing field', () => {
+        assert.throws(() => validateWrite('meal_logs', { meal: 'Lunch', date: '2026-12-04', followed: true, userId: 'u1', cal: 925 }), /missing 'protein'/);
+    });
+    test('throws on wrong type', () => {
+        assert.throws(() => validateWrite('meal_logs', { meal: 'Lunch', date: '2026-12-04', followed: true, userId: 'u1', cal: '925', protein: 95 }), /must be number/);
+    });
+    test('throws on NaN', () => {
+        assert.throws(() => validateWrite('sleep_logs', { hours: NaN, date: '2026-12-04', userId: 'u1' }), /not finite/);
+    });
+    test('passes unknown collection (no schema)', () => {
+        assert.doesNotThrow(() => validateWrite('unknown_col', { anything: true }));
+    });
+});
+
+describe('padDate edge cases', () => {
+    const padDate = s => { if (!s) return s; const [y,m,d] = s.split('-').map(Number); return `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`; };
+    test('handles year boundary Dec 31', () => assert.strictEqual(padDate('2026-12-31'), '2026-12-31'));
+    test('handles Jan 1', () => assert.strictEqual(padDate('2027-1-1'), '2027-01-01'));
+    test('handles double-digit month and day', () => assert.strictEqual(padDate('2026-11-15'), '2026-11-15'));
+});
