@@ -54,10 +54,10 @@
             { name: 'Cheese Stick', cal: 80,  protein: 7  },
             { name: 'Greek Yogurt', cal: 110, protein: 11 },
             { name: '10 Almonds',   cal: 70,  protein: 3  },
+            { name: '1 Oreo',       cal: 53,  protein: 0  },
         ];
-        // includes removed options so historical logs still show calories
-        const SNACK_CAL_ALL     = { ...Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s.cal])),     '1 Oreo': 53 };
-        const SNACK_PROTEIN_ALL = { ...Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s.protein])), '1 Oreo': 0  };
+        const SNACK_CAL_ALL     = Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s.cal]));
+        const SNACK_PROTEIN_ALL = Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s.protein]));
         const MEAL_PROTEINS  = { 'Breakfast': 45, 'Lunch': 95, 'Dinner': 42 };
         const DRINK_PROTEINS = { shake: 36, latte: 8, skip: 0 };
         let offPlanPendingMeal = null;
@@ -108,6 +108,15 @@
             const div = document.createElement('div');
             div.textContent = str ?? '';
             return div.innerHTML;
+        };
+
+        // ── Plan section toggle ────────────────────────────────────
+        window.togglePlan = id => {
+            const detail  = document.getElementById(`plan-detail-${id}`);
+            const chevron = document.getElementById(`plan-chevron-${id}`);
+            if (!detail) return;
+            const nowHidden = detail.classList.toggle('hidden');
+            if (chevron) chevron.style.transform = nowHidden ? '' : 'rotate(180deg)';
         };
 
         // ── Tab switching ──────────────────────────────────────────
