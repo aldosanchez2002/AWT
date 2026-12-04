@@ -68,9 +68,10 @@ export const SNACK_OPTIONS = [
 const SNACKS_BY_NAME = Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s]));
 
 export const WORKOUTS = {
-    lift_walk: { label: 'Lift + Walk', tdee: 2900 },
+    // Resting burn ~2,060 (Mifflin-St Jeor: 230 lb, 5'11", 23, male) × 1.2 for daily movement ≈ 2,470, plus each workout.
+    lift_walk: { label: 'Lift + Walk', tdee: 2850 },
     walk:      { label: 'Walk',        tdee: 2750 },
-    rest:      { label: 'Rest',        tdee: 2500 },
+    rest:      { label: 'Rest',        tdee: 2470 },
 };
 export const BASE_TDEE = WORKOUTS.rest.tdee;
 

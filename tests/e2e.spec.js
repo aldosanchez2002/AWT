@@ -108,9 +108,9 @@ test('Plan tab shows daily calorie, protein and fiber range', async ({ page }) =
 test('Plan tab shows TDEE for each workout type', async ({ page }) => {
     await page.locator('#tab-btn-plan').click();
     const plan = page.locator('#tab-plan');
-    await expect(plan.getByText(/2,900 cal burned/)).toBeVisible(); // lift
+    await expect(plan.getByText(/2,850 cal burned/)).toBeVisible(); // lift
     await expect(plan.getByText(/2,750 cal burned/)).toBeVisible(); // cardio
-    await expect(plan.getByText(/2,500 cal burned/)).toBeVisible(); // rest
+    await expect(plan.getByText(/2,470 cal burned/)).toBeVisible(); // rest
 });
 
 // ── Progress tab — calendar ───────────────────────────────────────────────

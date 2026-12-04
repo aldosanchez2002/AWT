@@ -15,9 +15,9 @@ const sum = (...xs) => xs.reduce((a, b) => a + b, 0);
 
 describe('tdeeFor', () => {
     test('uses the logged workout type', () => {
-        assert.equal(tdeeFor({ workoutType: 'lift_walk' }), 2900);
+        assert.equal(tdeeFor({ workoutType: 'lift_walk' }), 2850);
         assert.equal(tdeeFor({ workoutType: 'walk' }), 2750);
-        assert.equal(tdeeFor({ workoutType: 'rest' }), 2500);
+        assert.equal(tdeeFor({ workoutType: 'rest' }), 2470);
     });
     test('no workout logged falls back to the rest baseline, not a weekday schedule', () => {
         assert.equal(tdeeFor(undefined), BASE_TDEE);
