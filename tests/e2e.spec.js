@@ -59,13 +59,18 @@ test('can switch between all tabs', async ({ page }) => {
 });
 
 // ── Plan tab — static content ─────────────────────────────────────────────
-test('Plan tab shows all four meal sections', async ({ page }) => {
+test('Plan tab shows meals and snacks, no daily drink', async ({ page }) => {
     await page.locator('#tab-btn-plan').click();
     const plan = page.locator('#tab-plan');
     await expect(plan.getByText('Breakfast')).toBeVisible();
     await expect(plan.getByText('Lunch')).toBeVisible();
     await expect(plan.getByText('Dinner')).toBeVisible();
-    await expect(plan.getByText('Daily Drink')).toBeVisible();
+    await expect(plan.getByText('Snacks')).toBeVisible();
+    await expect(plan.getByText('Daily Drink')).toHaveCount(0);
+});
+
+test('Today tab has no daily drink picker', async ({ page }) => {
+    await expect(page.locator('#upnext-list').getByText('Daily Drink')).toHaveCount(0);
 });
 
 test('Plan tab shows workout schedule days', async ({ page }) => {
@@ -80,17 +85,16 @@ test('Plan tab shows calorie targets', async ({ page }) => {
     await page.locator('#tab-btn-plan').click();
     const plan = page.locator('#tab-plan');
     await expect(plan.getByText(/~680 cal/)).toBeVisible(); // Breakfast
-    await expect(plan.getByText(/~685 cal/)).toBeVisible(); // Lunch
+    await expect(plan.getByText(/~795 cal/)).toBeVisible(); // Lunch
     await expect(plan.getByText(/~555 cal/)).toBeVisible(); // Dinner
-    // Drink is in a collapsible section — expand it first
-    await page.locator('button', { hasText: 'Daily Drink' }).click();
-    await expect(plan.getByText(/107 cal/)).toBeVisible();
-    await expect(plan.getByText(/Protein Shake/)).toHaveCount(0);
 });
 
-test('Plan tab shows daily calorie range', async ({ page }) => {
+test('Plan tab shows daily calorie, protein and fiber range', async ({ page }) => {
     await page.locator('#tab-btn-plan').click();
-    await expect(page.locator('#tab-plan').getByText(/1,970.*2,247 cal/)).toBeVisible();
+    const plan = page.locator('#tab-plan');
+    await expect(plan.getByText(/2,080.*2,250 cal/)).toBeVisible();
+    await expect(plan.getByText(/160.*182g protein/)).toBeVisible();
+    await expect(plan.getByText(/36.*44g fiber/)).toBeVisible();
 });
 
 test('Plan tab shows TDEE for each workout type', async ({ page }) => {

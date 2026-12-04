@@ -369,20 +369,10 @@
                 }
             });
 
-            // ── Daily Drink — pick any time ──
+            // ── Daily Drink — no longer in the plan; only shown if one was already logged today ──
             const eveningDrinkLog = currentMealLogs.find(l => l.date === dateStr && l.meal === DRINK);
             if (eveningDrinkLog) {
                 done.push(completedItem('Daily Drink', drinkLabel(eveningDrinkLog), true, `undoLog('meal_logs','${eveningDrinkLog.id}')`, 'Undo'));
-            } else {
-                const drinkBtns = [
-                    `<button onclick="saveEveningDrink('latte')" class="px-2.5 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-amber-300 hover:text-amber-600 transition-colors whitespace-nowrap">Vanilla Latte</button>`,
-                    `<button onclick="saveEveningDrink('skip')"  class="px-2.5 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-slate-400 hover:text-slate-600 transition-colors whitespace-nowrap">Skip</button>`,
-                ].join('');
-                active.push(`
-                    <div class="p-3 bg-white rounded-xl border border-slate-200 shadow-sm">
-                        <p class="text-sm font-semibold text-slate-800 mb-2">Daily Drink</p>
-                        <div class="flex flex-wrap gap-2">${drinkBtns}</div>
-                    </div>`);
             }
 
             // ── Extra calories ──
@@ -753,20 +743,6 @@
                 document.getElementById('extraCalNote').value   = '';
                 document.getElementById('extraCalAmount').value = '';
                 showToast(`+${calories} cal logged!`);
-            });
-        };
-
-        window.saveEveningDrink = async (choice) => {
-            if (!currentUser) return;
-            const dateStr = todayStr();
-            const docId   = `${currentUser.uid}_${dateStr}_After-dinner_shake`;
-            const ref = doc(db, 'meal_logs', docId);
-            const opt = DRINK_OPTIONS[choice];
-            await dbOp(async () => {
-                const drinkData = { meal: DRINK, choice, date: dateStr, followed: choice === 'shake', notes: '', cal: opt.cal, protein: opt.protein, fiber: opt.fiber, userId: currentUser.uid, timestamp: serverTimestamp() };
-                validateWrite('meal_logs', drinkData);
-                await setDoc(ref, drinkData);
-                showToast(choice === 'skip' ? 'Daily drink skipped.' : `${opt.label} logged!`, () => deleteDoc(ref));
             });
         };
 

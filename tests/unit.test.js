@@ -81,11 +81,11 @@ describe('normalizeLog', () => {
 describe('mealMacros', () => {
     test('on-plan meals use the plan in effect on that date, ignoring stored fields', () => {
         assert.deepEqual(mealMacros({ meal: 'Lunch', date: '2026-12-04', followed: true, cal: 550, protein: 50 }), { cal: 925, protein: 95, fiber: 15 });
-        assert.deepEqual(mealMacros({ meal: 'Lunch', date: '2026-12-05', followed: true }), { cal: 685, protein: 64, fiber: 15 });
+        assert.deepEqual(mealMacros({ meal: 'Lunch', date: '2026-12-05', followed: true }), { cal: 795, protein: 71, fiber: 22 });
     });
     test('off-plan fallback cal follows the plan in effect on that date', () => {
         assert.equal(mealMacros({ meal: 'Lunch', date: '2026-11-01', followed: false }).cal, 925);
-        assert.equal(mealMacros({ meal: 'Lunch', date: '2027-01-01', followed: false }).cal, 685);
+        assert.equal(mealMacros({ meal: 'Lunch', date: '2027-01-01', followed: false }).cal, 795);
     });
     test('off-plan uses stored values', () => {
         assert.deepEqual(mealMacros({ meal: 'Dinner', followed: false, cal: 900, protein: 75, fiber: 6 }), { cal: 900, protein: 75, fiber: 6 });
@@ -106,11 +106,11 @@ describe('mealMacros', () => {
 describe('planFor', () => {
     test('no date returns the latest plan', () => {
         assert.equal(planFor('Lunch').cal, MEAL_CALS.Lunch);
-        assert.equal(MEAL_CALS.Lunch, 685);
+        assert.equal(MEAL_CALS.Lunch, 795);
     });
     test('change applies from its effective date onward', () => {
         assert.equal(planFor('Lunch', '2026-12-04').cal, 925);
-        assert.equal(planFor('Lunch', '2026-12-05').cal, 685);
+        assert.equal(planFor('Lunch', '2026-12-05').cal, 795);
     });
     test('unknown meal returns zeros', () => {
         assert.deepEqual(planFor('Brunch', D), { cal: 0, protein: 0, fiber: 0 });

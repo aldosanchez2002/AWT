@@ -7,7 +7,7 @@ export const MEALS = [
     { name: 'Breakfast',          start: 6,  end: 11 },
     { name: 'Lunch',              start: 11, end: 17 },
     { name: 'Dinner',             start: 17, end: 21 },
-    { name: 'After-dinner shake', start: 21, end: 24 }, // the Daily Drink slot; name kept for existing records
+    { name: 'After-dinner shake', start: 21, end: 24 }, // retired Daily Drink slot; kept so past drink logs still show and count
 ];
 export const DRINK = 'After-dinner shake';
 
@@ -15,7 +15,7 @@ export const DRINK = 'After-dinner shake';
 export const MEAL_PLAN = {
     Breakfast: [{ from: '', cal: 680, protein: 45, fiber: 8 }],
     Lunch:     [{ from: '', cal: 925, protein: 95, fiber: 15 },             // 10 oz arrachera + salad
-                { from: '2026-12-05', cal: 685, protein: 64, fiber: 15 }],  // 6 oz arrachera + salad
+                { from: '2026-12-05', cal: 795, protein: 71, fiber: 22 }],  // 6 oz arrachera + salad, extra ½ cup black beans
     Dinner:    [{ from: '', cal: 525, protein: 42, fiber: 3 },              // white rice, ½ cup broccoli
                 { from: '2026-12-05', cal: 555, protein: 44, fiber: 6 }],   // white rice, 1 cup broccoli
 };
@@ -25,7 +25,7 @@ export const planFor = (meal, date) => {
 };
 export const MEAL_CALS = Object.fromEntries(Object.keys(MEAL_PLAN).map(m => [m, planFor(m).cal]));
 
-// shake is no longer offered in the picker but stays here so past shake logs keep counting.
+// The drink is no longer part of the plan; these stay so past drink logs keep counting.
 export const DRINK_OPTIONS = {
     shake: { label: 'Protein Shake', cal: 300, protein: 36, fiber: 0 },
     latte: { label: 'Vanilla Latte', cal: 107, protein: 8,  fiber: 0 },
