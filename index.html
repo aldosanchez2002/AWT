@@ -320,11 +320,11 @@
             currentMealLogs.filter(ml => ml.date === dateStr).forEach(ml => {
                 if (ml.meal === 'After-dinner shake') {
                     const choice = ml.choice ?? (ml.followed ? 'shake' : 'skip');
-                    calsIn    += DRINK_CALS[choice]     ?? 0;
-                    proteinIn += DRINK_PROTEINS[choice]  ?? 0;
+                    calsIn    += ml.cal     ?? DRINK_CALS[choice]    ?? 0;
+                    proteinIn += ml.protein ?? DRINK_PROTEINS[choice] ?? 0;
                 } else {
-                    calsIn    += ml.followed ? (MEAL_CALS[ml.meal] ?? 0) : (ml.cal ?? MEAL_CALS[ml.meal] ?? 0);
-                    proteinIn += ml.followed ? (MEAL_PROTEINS[ml.meal] ?? 0) : (ml.protein ?? 0);
+                    calsIn    += ml.cal     ?? (ml.followed ? (MEAL_CALS[ml.meal]     ?? 0) : 0);
+                    proteinIn += ml.protein ?? (ml.followed ? (MEAL_PROTEINS[ml.meal] ?? 0) : 0);
                 }
             });
             currentSnackLogs.filter(sl => sl.date === dateStr).forEach(sl => {
@@ -966,11 +966,9 @@
                 currentMealLogs = mealLogs;
                 currentSnackLogs = snackLogs;
                 currentExtraCals = extraCalLogs;
-                renderCalendar(currentLogs);
-                updateMonthlySummary(currentLogs);
-                renderWeightChart(currentLogs);
-                renderWeeklySummary();
-                renderTodayTab();
+                for (const [fn, arg] of [[renderCalendar, currentLogs], [updateMonthlySummary, currentLogs], [renderWeightChart, currentLogs], [renderWeeklySummary, undefined], [renderTodayTab, undefined]]) {
+                    try { arg !== undefined ? fn(arg) : fn(); } catch(e) { console.error(fn.name + ':', e); }
+                }
 
                 const list = document.getElementById('historyList');
                 const historyEntries = [
@@ -1016,9 +1014,9 @@
             if (!currentUser) return;
             const dateStr = todayStr();
             const docId   = `${currentUser.uid}_${dateStr}_${mealName.replace(/\s+/g,'_')}`;
-            const data    = { meal: mealName, date: dateStr, followed, notes, userId: currentUser.uid, timestamp: serverTimestamp() };
-            if (cal     != null) data.cal     = cal;
-            if (protein != null) data.protein = protein;
+            const resolvedCal     = cal     ?? (followed ? (MEAL_CALS[mealName]     ?? 0) : 0);
+            const resolvedProtein = protein ?? (followed ? (MEAL_PROTEINS[mealName] ?? 0) : 0);
+            const data    = { meal: mealName, date: dateStr, followed, notes, userId: currentUser.uid, timestamp: serverTimestamp(), cal: resolvedCal, protein: resolvedProtein };
             const ref = doc(db, 'meal_logs', docId);
             await dbOp(async () => {
                 await setDoc(ref, data);
@@ -1063,7 +1061,7 @@
             const labels  = { shake: 'Protein Shake logged!', latte: 'Vanilla Latte logged!', skip: 'Daily drink skipped.' };
             const ref = doc(db, 'meal_logs', docId);
             await dbOp(async () => {
-                await setDoc(ref, { meal: 'After-dinner shake', choice, date: dateStr, followed: choice === 'shake', notes: '', userId: currentUser.uid, timestamp: serverTimestamp() });
+                await setDoc(ref, { meal: 'After-dinner shake', choice, date: dateStr, followed: choice === 'shake', notes: '', cal: DRINK_CALS[choice] ?? 0, protein: DRINK_PROTEINS[choice] ?? 0, userId: currentUser.uid, timestamp: serverTimestamp() });
                 showToast(labels[choice] || 'Logged!', () => deleteDoc(ref));
             });
         };
@@ -1107,8 +1105,8 @@
                 const [y, m2, d2] = ml.date.split('-').map(Number);
                 if (y !== year || m2 - 1 !== month) return;
                 const choice = ml.meal === 'After-dinner shake' ? (ml.choice ?? (ml.followed ? 'shake' : 'skip')) : null;
-                const cal  = choice !== null ? (DRINK_CALS[choice]     ?? 0) : (ml.followed ? (MEAL_CALS[ml.meal]     ?? 0) : (ml.cal ?? MEAL_CALS[ml.meal] ?? 0));
-                const prot = choice !== null ? (DRINK_PROTEINS[choice] ?? 0) : (ml.followed ? (MEAL_PROTEINS[ml.meal] ?? 0) : (ml.protein ?? 0));
+                const cal  = ml.cal     ?? (choice !== null ? (DRINK_CALS[choice]     ?? 0) : (ml.followed ? (MEAL_CALS[ml.meal]     ?? 0) : 0));
+                const prot = ml.protein ?? (choice !== null ? (DRINK_PROTEINS[choice] ?? 0) : (ml.followed ? (MEAL_PROTEINS[ml.meal] ?? 0) : 0));
                 daysData[d2].calsIn    += cal;
                 daysData[d2].proteinIn += prot;
                 daysData[d2].hasLog = true;
@@ -1443,6 +1441,8 @@
         initUI();
 
         async function backfillDateFields(uid) {
+            const flagKey = `awt_backfill_v1_${uid}`;
+            try { if (localStorage.getItem(flagKey)) return; } catch {}
             const tsToDate = ts => { try { return ts?.toDate?.() ?? new Date(ts); } catch { return null; } };
             const fmtDate = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
             for (const col of ['sleep_logs', 'weight_logs']) {
@@ -1455,6 +1455,7 @@
                     }
                 }
             }
+            try { localStorage.setItem(flagKey, '1'); } catch {}
         }
 
         const OWNER_ID = 'aldo_awt_owner';
