@@ -65,12 +65,20 @@ test('Plan tab shows meals and snacks, no daily drink', async ({ page }) => {
     await expect(plan.getByText('Breakfast')).toBeVisible();
     await expect(plan.getByText('Lunch')).toBeVisible();
     await expect(plan.getByText('Dinner')).toBeVisible();
-    await expect(plan.getByText('Snacks')).toBeVisible();
+    await expect(plan.getByText('Snacks', { exact: true })).toBeVisible();
     await expect(plan.getByText('Daily Drink')).toHaveCount(0);
 });
 
 test('Today tab has no daily drink picker', async ({ page }) => {
     await expect(page.locator('#upnext-list').getByText('Daily Drink')).toHaveCount(0);
+});
+
+test('Plan tab shows goals', async ({ page }) => {
+    await page.locator('#tab-btn-plan').click();
+    const plan = page.locator('#tab-plan');
+    await expect(plan.getByText('~1 lb/week')).toBeVisible();
+    await expect(plan.getByText('≥160g')).toBeVisible();
+    await expect(plan.getByText('≥38g')).toBeVisible();
 });
 
 test('Plan tab shows workout schedule days', async ({ page }) => {

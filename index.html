@@ -73,6 +73,42 @@
         <!-- PLAN TAB -->
         <div id="tab-plan" class="space-y-6 hidden">
 
+            <!-- Goals -->
+            <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+                <h2 class="text-lg font-semibold text-slate-800 mb-1">Goals</h2>
+                <p class="text-xs text-slate-400 mb-4">23 · male · 5'11" · starting weight 230 lb (Dec 2026)</p>
+                <div class="grid grid-cols-2 gap-2 mb-4">
+                    <div class="bg-slate-50 rounded-xl p-3 border border-slate-100">
+                        <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Weight loss</p>
+                        <p class="text-lg font-black text-slate-800">~1 lb/week</p>
+                        <p class="text-[10px] text-slate-400">~500 cal/day avg deficit</p>
+                    </div>
+                    <div class="bg-slate-50 rounded-xl p-3 border border-slate-100">
+                        <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Calories</p>
+                        <p class="text-lg font-black text-slate-800">2,080–2,250</p>
+                        <p class="text-[10px] text-slate-400">per day, from the plan below</p>
+                    </div>
+                    <div class="bg-slate-50 rounded-xl p-3 border border-slate-100">
+                        <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Protein</p>
+                        <p class="text-lg font-black text-slate-800">≥160g</p>
+                        <p class="text-[10px] text-slate-400">keeps muscle while cutting</p>
+                    </div>
+                    <div class="bg-slate-50 rounded-xl p-3 border border-slate-100">
+                        <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Fiber</p>
+                        <p class="text-lg font-black text-slate-800">≥38g</p>
+                        <p class="text-[10px] text-slate-400">keeps you full</p>
+                    </div>
+                </div>
+                <ul class="text-xs text-slate-600 space-y-1.5">
+                    <li>• Pick one protein snack and one fiber snack (e.g. Greek yogurt + apple) to hit both targets.</li>
+                    <li>• On a mostly-rest week, pick lighter snacks (carrots, apple) to stay near 1 lb/week.</li>
+                    <li>• Ramp up beans over 1–2 weeks and drink plenty of water.</li>
+                    <li>• Log cooking oil, butter and any drinks or extras as unplanned calories.</li>
+                    <li>• After 2–3 weeks, check the weight chart. Losing under 0.5 lb/week? Trim ~200 cal.</li>
+                </ul>
+                <p class="text-[10px] text-slate-400 mt-3">Burn estimates use a resting burn of ~2,060 cal (Mifflin-St Jeor) plus activity. Recalculate every ~10 lb lost.</p>
+            </section>
+
             <!-- Diet Plan -->
             <section class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
                 <h2 class="text-lg font-semibold text-slate-800 mb-4">Diet Plan</h2>
@@ -103,7 +139,7 @@
                             </div>
                         </button>
                         <div id="plan-detail-lunch" class="hidden px-3 pb-3 border-t border-slate-100 bg-slate-50/50">
-                            <p class="text-xs font-medium text-slate-700 pt-2 mb-1">6 oz arrachera + big salad:</p>
+                            <p class="text-xs font-medium text-slate-700 pt-2 mb-1">6 oz arrachera (cooked) + big salad, no dressing:</p>
                             <div class="grid grid-cols-2 gap-x-4 gap-y-0.5">
                                 <span class="text-xs text-slate-500">· Lettuce</span>
                                 <span class="text-xs text-slate-500">· Spinach</span>
@@ -139,7 +175,7 @@
                         <button onclick="togglePlan('snacks')" class="w-full flex justify-between items-center p-3 text-left hover:bg-slate-50 transition-colors">
                             <span class="text-sm font-semibold text-slate-800">Snacks</span>
                             <div class="flex items-center gap-2 shrink-0 ml-3">
-                                <span class="text-xs text-slate-400">×2 per day</span>
+                                <span class="text-xs text-slate-400">×2 per day · 1 protein + 1 fiber</span>
                                 <span id="plan-chevron-snacks" class="text-slate-300 text-[10px] transition-transform duration-200">▼</span>
                             </div>
                         </button>
