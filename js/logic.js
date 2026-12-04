@@ -1,0 +1,116 @@
+// Pure logic shared by the app and the unit tests. No DOM, no Firebase.
+
+export const PROTEIN_TARGET = 160;
+
+export const MEALS = [
+    { name: 'Breakfast',          cal: 680, protein: 45, start: 6,  end: 11 },
+    { name: 'Lunch',              cal: 925, protein: 95, start: 11, end: 17 },
+    { name: 'Dinner',             cal: 525, protein: 42, start: 17, end: 21 },
+    { name: 'After-dinner shake', cal: 300, protein: 36, start: 21, end: 24 },
+];
+export const DRINK = 'After-dinner shake';
+export const MEAL_CALS     = Object.fromEntries(MEALS.filter(m => m.name !== DRINK).map(m => [m.name, m.cal]));
+export const MEAL_PROTEINS = Object.fromEntries(MEALS.filter(m => m.name !== DRINK).map(m => [m.name, m.protein]));
+
+export const DRINK_OPTIONS = {
+    shake: { label: 'Protein Shake', cal: 300, protein: 36 },
+    latte: { label: 'Vanilla Latte', cal: 107, protein: 8  },
+    skip:  { label: 'Skipped',       cal: 0,   protein: 0  },
+};
+
+export const SNACK_OPTIONS = [
+    { name: 'Carrots',      cal: 25,  protein: 1  },
+    { name: 'Cheese Stick', cal: 80,  protein: 7  },
+    { name: 'Greek Yogurt', cal: 110, protein: 11 },
+    { name: '10 Almonds',   cal: 70,  protein: 3  },
+    { name: '1 Oreo',       cal: 53,  protein: 0  },
+];
+const SNACKS_BY_NAME = Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s]));
+
+export const WORKOUTS = {
+    lift_walk: { label: 'Lift + Walk', tdee: 2900 },
+    walk:      { label: 'Walk',        tdee: 2750 },
+    rest:      { label: 'Rest',        tdee: 2500 },
+};
+export const BASE_TDEE = WORKOUTS.rest.tdee;
+
+// ── Dates ──
+const pad2 = n => String(n).padStart(2, '0');
+export const dateKey = (year, monthIdx, day) => `${year}-${pad2(monthIdx + 1)}-${pad2(day)}`;
+export const ymd     = d => dateKey(d.getFullYear(), d.getMonth(), d.getDate());
+export const todayStr = () => ymd(new Date());
+export const padDate = s => { if (!s) return s; const [y, m, d] = s.split('-').map(Number); return dateKey(y, m - 1, d); };
+export const parseDateKey = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+
+export const getLogDate = ts => {
+    if (!ts) return new Date();
+    if (typeof ts.toDate === 'function') return ts.toDate();
+    if (typeof ts.seconds === 'number') return new Date(ts.seconds * 1000);
+    return (typeof ts === 'number' || typeof ts === 'string') ? new Date(ts) : new Date();
+};
+export const getMillis = ts => {
+    if (!ts) return Date.now();
+    if (typeof ts.toMillis === 'function') return ts.toMillis();
+    if (typeof ts.seconds === 'number') return ts.seconds * 1000;
+    return (typeof ts === 'number' || typeof ts === 'string') ? new Date(ts).getTime() : Date.now();
+};
+
+// Every record gets a padded `date`: the stored one, or derived from its timestamp.
+export const normalizeLog = (raw, type) => {
+    const r = { ...raw };
+    if (type) r.type = type;
+    if (r.date) r.date = padDate(r.date);
+    else if (r.timestamp) r.date = ymd(getLogDate(r.timestamp));
+    return r;
+};
+
+// ── Macros ──
+export const drinkChoice = ml => ml.choice ?? (ml.followed ? 'shake' : 'skip');
+
+export const mealMacros = ml => {
+    if (ml.meal === DRINK) {
+        const d = DRINK_OPTIONS[drinkChoice(ml)] ?? DRINK_OPTIONS.skip;
+        return { cal: d.cal, protein: d.protein };
+    }
+    if (ml.followed) return { cal: MEAL_CALS[ml.meal] ?? 0, protein: MEAL_PROTEINS[ml.meal] ?? 0 };
+    return { cal: ml.cal ?? MEAL_CALS[ml.meal] ?? 0, protein: ml.protein ?? 0 };
+};
+
+export const snackMacros = sl => {
+    const s = SNACKS_BY_NAME[sl.food];
+    return { cal: s?.cal ?? sl.cal ?? 0, protein: s?.protein ?? sl.protein ?? 0 };
+};
+
+export function calcDayTotals(dateStr, meals = [], snacks = [], extras = []) {
+    let calsIn = 0, proteinIn = 0, entries = 0;
+    for (const ml of meals)  if (ml.date === dateStr) { const m = mealMacros(ml);  calsIn += m.cal; proteinIn += m.protein; entries++; }
+    for (const sl of snacks) if (sl.date === dateStr) { const s = snackMacros(sl); calsIn += s.cal; proteinIn += s.protein; entries++; }
+    for (const e of extras)  if (e.date === dateStr)  { calsIn += e.calories || 0; entries++; }
+    return { calsIn, proteinIn, entries };
+}
+
+export const tdeeFor = workoutLog => WORKOUTS[workoutLog?.workoutType]?.tdee ?? BASE_TDEE;
+
+export const meetsProteinTarget = p => p >= PROTEIN_TARGET;
+export const fmtNet  = net => (net > 0 ? '+' : '') + net;
+export const average = xs => xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null;
+
+// ── Write validation ──
+export const WRITE_SCHEMA = {
+    meal_logs:      { meal: 'string', date: 'string', followed: 'boolean', userId: 'string', cal: 'number', protein: 'number' },
+    sleep_logs:     { hours: 'number', date: 'string', userId: 'string' },
+    weight_logs:    { weight: 'number', date: 'string', userId: 'string' },
+    snack_logs:     { slot: 'number', food: 'string', date: 'string', userId: 'string' },
+    extra_cal_logs: { calories: 'number', date: 'string', userId: 'string' },
+    workout_checks: { workoutType: 'string', date: 'string', userId: 'string' },
+};
+export function validateWrite(colName, data) {
+    const schema = WRITE_SCHEMA[colName];
+    if (!schema) return;
+    for (const [field, type] of Object.entries(schema)) {
+        if (data[field] == null) throw new Error(`${colName}: missing '${field}'`);
+        if (typeof data[field] !== type) throw new Error(`${colName}: '${field}' must be ${type}`);
+        if (type === 'number' && !isFinite(data[field])) throw new Error(`${colName}: '${field}' is not finite`);
+    }
+    if (colName === 'workout_checks' && !WORKOUTS[data.workoutType]) throw new Error(`workout_checks: unknown workoutType '${data.workoutType}'`);
+}

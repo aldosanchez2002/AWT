@@ -1,6 +1,11 @@
         import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, collection, addDoc, doc, setDoc, onSnapshot, serverTimestamp, query, where, getDocs, deleteDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, collection, addDoc, doc, setDoc, onSnapshot, serverTimestamp, query, where, deleteDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import {
+            PROTEIN_TARGET, MEALS, DRINK, MEAL_PROTEINS, DRINK_OPTIONS, SNACK_OPTIONS, WORKOUTS,
+            dateKey, ymd, todayStr, parseDateKey, getLogDate, getMillis, normalizeLog,
+            drinkChoice, mealMacros, snackMacros, calcDayTotals as calcTotals, tdeeFor, fmtNet, average, validateWrite,
+        } from './logic.js';
 
         const userFirebaseConfig = {
             apiKey: "AIzaSyD2tz4O41nHGlWii8tJJk9mDnwlWz7s4WI",
@@ -23,15 +28,6 @@
          * @typedef {{ id: string, slot: number, food: string, cal: number, date: string, userId: string, type: 'snack' }} SnackLog
          */
 
-        const MEALS = [
-            { name: 'Breakfast',        what: '3–4 eggs, smoked salmon, 1 fruit, 1 cup roast veg', cal: '~680', protein: '~45g', start: 6,  end: 11 },
-            { name: 'Lunch',            what: 'Big salad + 10 oz arrachera',                        cal: '~925', protein: '~95g', start: 11, end: 17 },
-            { name: 'Dinner',           what: '1 cup white rice, ½ chicken breast, ½ cup broccoli', cal: '~525', protein: '~42g', start: 17, end: 21 },
-            { name: 'After-dinner shake', what: '1.5 cups 2% milk + 1 scoop ON protein',            cal: '300',  protein: '36g',  start: 21, end: 24 }
-        ];
-
-        const LIFT_DAYS = new Set([0, 1, 3, 5]); // Sun Mon Wed Fri
-
         const LIFT_PLAN = [
             { id: 'squats',        name: 'Squats',        sets: 3, reps: 12, weight: 50,   wUnit: 'lb'  },
             { id: 'pushups',       name: 'Pushups',        sets: 3, reps: 10 },
@@ -49,66 +45,13 @@
         let currentMealLogs = [];
         let currentSnackLogs = [];
         let currentExtraCals = [];
-        const SNACK_OPTIONS = [
-            { name: 'Carrots',      cal: 25,  protein: 1  },
-            { name: 'Cheese Stick', cal: 80,  protein: 7  },
-            { name: 'Greek Yogurt', cal: 110, protein: 11 },
-            { name: '10 Almonds',   cal: 70,  protein: 3  },
-            { name: '1 Oreo',       cal: 53,  protein: 0  },
-        ];
-        const SNACK_CAL_ALL     = Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s.cal]));
-        const SNACK_PROTEIN_ALL = Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s.protein]));
-        const MEAL_PROTEINS  = { 'Breakfast': 45, 'Lunch': 95, 'Dinner': 42 };
-        const DRINK_PROTEINS = { shake: 36, latte: 8, skip: 0 };
         let offPlanPendingMeal = null;
-        const MEAL_CALS  = { 'Breakfast': 680, 'Lunch': 925, 'Dinner': 525 };
-        const DRINK_CALS = { shake: 300, latte: 107, skip: 0 };
-        const getTDEE       = dow => LIFT_DAYS.has(dow) ? 2900 : dow === 2 ? 2500 : 2750;
-        const getActualTDEE = dateStr => {
-            const wLog = currentLogs.find(l => l.type === 'workout_session' && l.date === dateStr);
-            if (wLog) return wLog.workoutType === 'lift_walk' ? 2900 : wLog.workoutType === 'walk' ? 2750 : 2500;
-            const [y, m, d] = dateStr.split('-').map(Number);
-            return getTDEE(new Date(y, m - 1, d).getDay());
-        };
-        const padDate    = s => { if (!s) return s; const [y,m,d] = s.split('-').map(Number); return `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`; };
-        const todayStr   = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
-        const dbOp       = async (fn) => { try { await fn(); } catch(e) { showToast('DB Error: ' + e.message); } };
-        /** @param {string} dateStr @returns {{ calsIn: number, proteinIn: number }} */
-        const calcDayTotals = (dateStr) => {
-            let calsIn = 0, proteinIn = 0;
-            currentMealLogs.filter(ml => ml.date === dateStr).forEach(ml => {
-                if (ml.meal === 'After-dinner shake') {
-                    const choice = ml.choice ?? (ml.followed ? 'shake' : 'skip');
-                    calsIn    += DRINK_CALS[choice]    ?? 0;
-                    proteinIn += DRINK_PROTEINS[choice] ?? 0;
-                } else {
-                    calsIn    += ml.followed ? (MEAL_CALS[ml.meal]     ?? 0) : (ml.cal     ?? 0);
-                    proteinIn += ml.followed ? (MEAL_PROTEINS[ml.meal] ?? 0) : (ml.protein ?? 0);
-                }
-            });
-            currentSnackLogs.filter(sl => sl.date === dateStr).forEach(sl => {
-                calsIn    += SNACK_CAL_ALL[sl.food]     ?? 0;
-                proteinIn += SNACK_PROTEIN_ALL[sl.food] ?? 0;
-            });
-            currentExtraCals.filter(e => e.date === dateStr).forEach(e => { calsIn += e.calories || 0; });
-            return { calsIn, proteinIn };
-        };
+        const dbOp = async (fn) => { try { await fn(); } catch(e) { showToast('DB Error: ' + e.message); } };
+        const findWorkout   = dateStr => currentLogs.find(l => l.type === 'workout_session' && l.date === dateStr);
+        const getActualTDEE = dateStr => tdeeFor(findWorkout(dateStr));
+        const calcDayTotals = dateStr => calcTotals(dateStr, currentMealLogs, currentSnackLogs, currentExtraCals);
         const progressBar = (value, max, colorClass) =>
             `<div class="w-full bg-slate-100 rounded-full h-2"><div class="${colorClass} h-2 rounded-full transition-all" style="width:${Math.min(100, Math.round(value / max * 100))}%"></div></div>`;
-
-        const getLogDate = (ts) => {
-            if (!ts) return new Date();
-            if (typeof ts.toDate === 'function') return ts.toDate();
-            if (typeof ts.seconds === 'number') return new Date(ts.seconds * 1000);
-            return (typeof ts === 'number' || typeof ts === 'string') ? new Date(ts) : new Date();
-        };
-
-        const getMillis = (ts) => {
-            if (!ts) return Date.now();
-            if (typeof ts.toMillis === 'function') return ts.toMillis();
-            if (typeof ts.seconds === 'number') return ts.seconds * 1000;
-            return (typeof ts === 'number' || typeof ts === 'string') ? new Date(ts).getTime() : Date.now();
-        };
 
         const escapeHtml = (str) => {
             const div = document.createElement('div');
@@ -135,12 +78,18 @@
         };
 
         // ── Today Tab ─────────────────────────────────────────────
-        function completedItem(label, value, success, editFn) {
+        const drinkLabel = ml => {
+            const d = DRINK_OPTIONS[drinkChoice(ml)] ?? DRINK_OPTIONS.skip;
+            return d.cal > 0 ? `${d.label} · ${d.cal} cal` : d.label;
+        };
+        const workoutLabel = w => WORKOUTS[w.workoutType]?.label ?? escapeHtml(w.workoutType);
+
+        function completedItem(label, value, success, actionFn, actionLabel = 'Edit') {
             const bg   = success ? 'bg-emerald-50 border-emerald-100' : 'bg-orange-50 border-orange-100';
             const icon = success ? '✓' : '✗';
             const ic   = success ? 'text-emerald-500' : 'text-orange-500';
             const vc   = success ? 'text-slate-500'   : 'text-orange-600';
-            const editBtn = editFn ? `<button onclick="${editFn}" class="text-[11px] text-slate-400 hover:text-slate-600 shrink-0 px-1 transition-colors">Edit</button>` : '';
+            const editBtn = actionFn ? `<button onclick="${actionFn}" class="text-[11px] text-slate-400 hover:text-slate-600 shrink-0 px-1 transition-colors">${actionLabel}</button>` : '';
             return `<div class="flex items-center gap-3 p-3 ${bg} rounded-xl border">
                 <span class="${ic} text-sm font-bold w-4 shrink-0">${icon}</span>
                 <p class="flex-1 text-sm font-medium text-slate-700">${label}</p>
@@ -153,10 +102,10 @@
             const el = document.getElementById('today-stats');
             if (!el) return;
             const { calsIn, proteinIn } = calcDayTotals(dateStr);
-            const proteinTarget = 160;
+            const proteinTarget = PROTEIN_TARGET;
             if (calsIn === 0 && proteinIn === 0) { el.innerHTML = ''; return; }
             const net      = calsIn - tdee;
-            const netLabel = (net > 0 ? '+' : '') + net;
+            const netLabel = fmtNet(net);
             const calColor = net <= 0 ? 'text-emerald-600' : 'text-rose-500';
             const calBar   = net <= 0 ? 'bg-emerald-400' : 'bg-rose-400';
             const proColor = proteinIn >= proteinTarget ? 'text-emerald-600' : 'text-amber-500';
@@ -188,28 +137,27 @@
             // Week: Sun–Sat containing today
             const weekStart = new Date(today); weekStart.setDate(today.getDate() - today.getDay());
             const days = Array.from({length: 7}, (_, i) => { const d = new Date(weekStart); d.setDate(weekStart.getDate() + i); return d; });
-            const fmt  = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-            const weekDates = new Set(days.map(fmt));
+            const weekDates = new Set(days.map(ymd));
             // Meal adherence
             let mealsOnPlan = 0, mealsLogged = 0;
-            currentMealLogs.filter(ml => weekDates.has(ml.date) && ml.meal !== 'After-dinner shake').forEach(ml => { mealsLogged++; if (ml.followed) mealsOnPlan++; });
+            currentMealLogs.filter(ml => weekDates.has(ml.date) && ml.meal !== DRINK).forEach(ml => { mealsLogged++; if (ml.followed) mealsOnPlan++; });
             // Avg deficit + avg protein
             const dailyNets = [], dailyProteins = [];
             days.forEach(d => {
                 if (d > today) return;
-                const { calsIn, proteinIn } = calcDayTotals(fmt(d));
+                const { calsIn, proteinIn } = calcDayTotals(ymd(d));
                 if (calsIn === 0 && proteinIn === 0) return;
-                if (calsIn > 0) dailyNets.push(calsIn - getActualTDEE(fmt(d)));
+                if (calsIn > 0) dailyNets.push(calsIn - getActualTDEE(ymd(d)));
                 if (proteinIn > 0) dailyProteins.push(proteinIn);
             });
-            const avgNet = dailyNets.length ? Math.round(dailyNets.reduce((a,b)=>a+b,0)/dailyNets.length) : null;
-            const avgProtein = dailyProteins.length ? Math.round(dailyProteins.reduce((a,b)=>a+b,0)/dailyProteins.length) : null;
-            // Protein streak (consecutive days ≥160g going back from today)
+            const avgNet = average(dailyNets);
+            const avgProtein = average(dailyProteins);
+            // Protein streak (consecutive days at target going back from today)
             let proteinStreak = 0;
             const checkDate = new Date(today);
-            for (let i = 0; i < 90; i++) {
-                const { proteinIn } = calcDayTotals(fmt(checkDate));
-                if (proteinIn < 160) break;
+            for (let i = 0; i < 365; i++) {
+                const { proteinIn } = calcDayTotals(ymd(checkDate));
+                if (proteinIn < PROTEIN_TARGET) break;
                 proteinStreak++;
                 checkDate.setDate(checkDate.getDate() - 1);
             }
@@ -219,11 +167,11 @@
             const walkDays = wLogs.filter(w => w.workoutType === 'walk').length;
             const restDays = wLogs.filter(w => w.workoutType === 'rest').length;
             // Sleep
-            const sleepLogs = currentLogs.filter(l => l.type === 'sleep' && weekDates.has(l.date ?? fmt(getLogDate(l.timestamp))));
+            const sleepLogs = currentLogs.filter(l => l.type === 'sleep' && weekDates.has(l.date));
             const avgSleep = sleepLogs.length ? (sleepLogs.reduce((s,l)=>s+l.hours,0)/sleepLogs.length).toFixed(1) : null;
             if (mealsLogged === 0 && wLogs.length === 0 && !avgSleep) { el.innerHTML = ''; return; }
             const netColor = avgNet == null ? 'text-slate-400' : avgNet <= 0 ? 'text-emerald-600' : 'text-rose-500';
-            const netLabel = avgNet == null ? '—' : (avgNet > 0 ? '+' : '') + avgNet + ' cal';
+            const netLabel = avgNet == null ? '—' : fmtNet(avgNet) + ' cal';
             const streakColor = proteinStreak >= 3 ? 'text-emerald-600' : 'text-slate-800';
             const tile = (label, val, sub, valColor) => `
                 <div class="bg-slate-50 rounded-xl p-3 border border-slate-100 flex flex-col">
@@ -244,7 +192,7 @@
                             <span class="text-[10px] text-slate-400 mt-0.5">${dailyNets.length} days tracked</span>
                         </div>
                         ${tile('Avg protein', avgProtein ? `${avgProtein}g` : '—', avgProtein ? `${dailyProteins.length} days tracked` : 'nothing logged')}
-                        ${tile('Protein streak', proteinStreak ? `${proteinStreak}d` : '—', proteinStreak ? '≥160g days in a row' : 'no streak yet', streakColor)}
+                        ${tile('Protein streak', proteinStreak ? `${proteinStreak}d` : '—', proteinStreak ? `≥${PROTEIN_TARGET}g days in a row` : 'no streak yet', streakColor)}
                         ${tile('Workouts', wLogs.length ? `${liftDays}L · ${walkDays}W · ${restDays}R` : '—', wLogs.length ? 'lift · walk · rest' : 'nothing logged')}
                         ${tile('Avg sleep', avgSleep ? `${avgSleep} hrs` : '—', avgSleep ? `${sleepLogs.length} nights` : 'nothing logged')}
                     </div>
@@ -305,7 +253,7 @@
             const sleepLogged = currentLogs.find(l => l.type === 'sleep' && l.date === dateStr);
             if (sleepLogged) {
                 const sleepOk = sleepLogged.hours >= 7;
-                done.push(completedItem('Sleep', `${sleepLogged.hours} hrs${sleepOk ? '' : ' ⚠ under 7h'}`, sleepOk, `undoLog('sleep_logs','${sleepLogged.id}')`));
+                done.push(completedItem('Sleep', `${sleepLogged.hours} hrs${sleepOk ? '' : ' ⚠ under 7h'}`, sleepOk, `undoLog('sleep_logs','${sleepLogged.id}')`, 'Undo'));
             } else {
                 const sleepCard = `
                     <div class="flex items-center gap-3 p-3 bg-white rounded-xl border border-slate-200 shadow-sm">
@@ -323,7 +271,7 @@
             // ── Weight — morning until logged or noon ──
             const weightLogged = currentLogs.find(l => l.type === 'weight' && l.date === dateStr);
             if (weightLogged) {
-                done.push(completedItem('Weigh In', `${weightLogged.weight} lbs`, true, `undoLog('weight_logs','${weightLogged.id}')`));
+                done.push(completedItem('Weigh In', `${weightLogged.weight} lbs`, true, `undoLog('weight_logs','${weightLogged.id}')`, 'Undo'));
             } else {
                 const weightCard = `
                     <div class="flex items-center gap-3 p-3 bg-white rounded-xl border border-slate-200 shadow-sm">
@@ -342,8 +290,7 @@
             [1, 2].forEach(slot => {
                 const snackLog = currentSnackLogs.find(l => l.date === dateStr && l.slot === slot);
                 if (snackLog) {
-                    const sCal = snackLog.cal ?? SNACK_CAL_ALL[snackLog.food];
-                    done.push(completedItem(`Snack ${slot}`, sCal != null ? `${snackLog.food} · ${sCal} cal` : snackLog.food, true, `undoLog('snack_logs','${snackLog.id}')`));
+                    done.push(completedItem(`Snack ${slot}`, `${escapeHtml(snackLog.food)} · ${snackMacros(snackLog).cal} cal`, true, `undoLog('snack_logs','${snackLog.id}')`, 'Undo'));
                 } else {
                     const btns = SNACK_OPTIONS.map(s =>
                         `<button onclick="saveSnackLog(${slot},'${s.name}')" class="px-2.5 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors whitespace-nowrap">${s.name}</button>`
@@ -358,12 +305,12 @@
 
             // ── Meals — always interactive; lighter styling before window opens ──
             MEALS.forEach(m => {
-                if (m.name === 'After-dinner shake') return; // handled separately below
+                if (m.name === DRINK) return; // handled separately below
                 const mealLog = currentMealLogs.find(l => l.date === dateStr && l.meal === m.name);
                 if (mealLog) {
-                    const offCalStr = mealLog.cal != null ? ` · ${mealLog.cal} cal` : '';
-                    const val = mealLog.followed ? `On plan · ${m.cal} cal` : `Off plan${mealLog.notes ? ' · ' + mealLog.notes : ''}${offCalStr}`;
-                    done.push(completedItem(m.name, val, mealLog.followed, `undoLog('meal_logs','${mealLog.id}')`));
+                    const mCal = mealMacros(mealLog).cal;
+                    const val = mealLog.followed ? `On plan · ${mCal} cal` : `Off plan${mealLog.notes ? ' · ' + escapeHtml(mealLog.notes) : ''} · ${mCal} cal`;
+                    done.push(completedItem(m.name, val, mealLog.followed, `undoLog('meal_logs','${mealLog.id}')`, 'Undo'));
                 } else if (offPlanPendingMeal === m.name) {
                     active.push(`
                         <div class="p-3 bg-orange-50 border border-orange-200 rounded-xl">
@@ -412,12 +359,9 @@
             });
 
             // ── Daily Drink — pick any time ──
-            const eveningDrinkLog = currentMealLogs.find(l => l.date === dateStr && l.meal === 'After-dinner shake');
+            const eveningDrinkLog = currentMealLogs.find(l => l.date === dateStr && l.meal === DRINK);
             if (eveningDrinkLog) {
-                const choiceLabel = eveningDrinkLog.choice === 'shake' ? 'Protein Shake · 300 cal'
-                                  : eveningDrinkLog.choice === 'latte' ? 'Vanilla Latte · 107 cal'
-                                  : 'Skipped';
-                done.push(completedItem('Daily Drink', choiceLabel, true, `undoLog('meal_logs','${eveningDrinkLog.id}')`));
+                done.push(completedItem('Daily Drink', drinkLabel(eveningDrinkLog), true, `undoLog('meal_logs','${eveningDrinkLog.id}')`, 'Undo'));
             } else {
                 const drinkBtns = [
                     `<button onclick="saveEveningDrink('shake')" class="px-2.5 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors whitespace-nowrap">Protein Shake</button>`,
@@ -453,14 +397,11 @@
                 </div>`);
 
             // ── Workout — 3-option daily picker ──
-            const workoutLog = currentLogs.find(l => l.type === 'workout_session' && l.date === dateStr);
-            if (workoutLog) {
-                const wtLabels = { lift_walk: 'Lift + Walk', walk: 'Walk', rest: 'Rest' };
-                if (workoutLog.workoutType === 'lift_walk') _liftEditCache[workoutLog.id] = workoutLog.exercises || [];
-                const editFn = workoutLog.workoutType === 'lift_walk'
-                    ? `editLiftLog('${workoutLog.id}')`
-                    : `undoLog('workout_checks','${workoutLog.id}')`;
-                done.push(completedItem('Workout', wtLabels[workoutLog.workoutType] ?? workoutLog.workoutType, true, editFn));
+            const workoutLog = findWorkout(dateStr);
+            if (workoutLog && !liftFormOpen) {
+                const isLift = workoutLog.workoutType === 'lift_walk';
+                const action = isLift ? `editLiftLog('${workoutLog.id}')` : `undoLog('workout_checks','${workoutLog.id}')`;
+                done.push(completedItem('Workout', workoutLabel(workoutLog), true, action, isLift ? 'Edit' : 'Undo'));
             } else if (liftFormOpen) {
                 const card = renderLiftForm();
                 if (hour >= 17) active.push(card);
@@ -524,15 +465,15 @@
             setInterval(() => renderTodayTab(), 60000);
         }
 
-        const _liftEditCache = {};
-
         window.undoLog = async (col, docId) => {
             try { await deleteDoc(doc(db, col, docId)); }
             catch(e) { showToast('DB Error: ' + e.message); }
         };
 
-        window.editLiftLog = async (docId) => {
-            const exercises = _liftEditCache[docId] || [];
+        // Prefills the form from the saved workout; saving overwrites the same doc, so Cancel keeps the original.
+        window.editLiftLog = (docId) => {
+            const exercises = currentLogs.find(l => l.id === docId)?.exercises || [];
+            liftFormValues = {};
             exercises.forEach(ex => {
                 if ('dist'   in ex) { liftFormValues[`${ex.id}_dist`]   = ex.dist; }
                 else if ('dur' in ex) { liftFormValues[`${ex.id}_sets`] = ex.sets; liftFormValues[`${ex.id}_dur`]  = ex.dur; }
@@ -540,8 +481,7 @@
                 else { liftFormValues[`${ex.id}_sets`] = ex.sets; liftFormValues[`${ex.id}_reps`] = ex.reps; }
             });
             liftFormOpen = true;
-            try { await deleteDoc(doc(db, 'workout_checks', docId)); }
-            catch(e) { showToast('DB Error: ' + e.message); }
+            renderTodayTab();
         };
 
         window.openLiftForm  = () => { liftFormOpen = true;  renderTodayTab(); };
@@ -563,34 +503,26 @@
                 else { e.sets = v(ex.id,'sets',ex.sets); e.reps = v(ex.id,'reps',ex.reps); }
                 return e;
             });
-            await dbOp(async () => {
-                await setDoc(doc(db, 'workout_checks', docId), { workoutType: 'lift_walk', exercises, date: dateStr, type: 'workout_session', userId: currentUser.uid, timestamp: serverTimestamp() });
-                liftFormOpen = false; liftFormValues = {};
-                showToast('Lift + Walk logged!');
-            });
+            if (!await writeWorkout(todayStr(), 'lift_walk', exercises)) return;
+            liftFormOpen = false; liftFormValues = {};
+            renderTodayTab();
         };
 
-        window.saveWorkoutType = async (workoutType) => {
-            if (!currentUser) return;
-            const dateStr = todayStr();
-            const docId   = `${currentUser.uid}_${dateStr}_workout_session`;
-            const labels  = { walk: 'Walk logged!', rest: 'Rest day logged.' };
+        async function writeWorkout(dateStr, workoutType, exercises) {
+            if (!currentUser) return false;
+            const data = { workoutType, date: dateStr, type: 'workout_session', userId: currentUser.uid, timestamp: serverTimestamp() };
+            if (exercises) data.exercises = exercises;
+            let ok = false;
             await dbOp(async () => {
-                await setDoc(doc(db, 'workout_checks', docId), { workoutType, date: dateStr, type: 'workout_session', userId: currentUser.uid, timestamp: serverTimestamp() });
-                showToast(labels[workoutType] ?? 'Workout logged!');
+                validateWrite('workout_checks', data);
+                await setDoc(doc(db, 'workout_checks', `${currentUser.uid}_${dateStr}_workout_session`), data);
+                showToast(`${WORKOUTS[workoutType].label} logged`);
+                ok = true;
             });
-        };
-
-        window.saveWorkoutForDate = async (workoutType, year, month, day) => {
-            if (!currentUser) return;
-            const dateStr = `${year}-${String(month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
-            const docId   = `${currentUser.uid}_${dateStr}_workout_session`;
-            const labels  = { lift_walk: 'Lift + Walk logged!', walk: 'Walk logged!', rest: 'Rest day logged.' };
-            await dbOp(async () => {
-                await setDoc(doc(db, 'workout_checks', docId), { workoutType, date: dateStr, type: 'workout_session', userId: currentUser.uid, timestamp: serverTimestamp() });
-                showToast(labels[workoutType] ?? 'Workout logged!');
-            });
-        };
+            return ok;
+        }
+        window.saveWorkoutType    = workoutType => writeWorkout(todayStr(), workoutType);
+        window.saveWorkoutForDate = (workoutType, year, month, day) => writeWorkout(dateKey(year, month, day), workoutType);
 
         // ── Weight Trend Chart ────────────────────────────────────
         let weightChartInstance = null;
@@ -602,10 +534,8 @@
             // One entry per day (latest reading wins)
             const byDate = {};
             logs.filter(l => l.type === 'weight').forEach(l => {
-                const d = getLogDate(l.timestamp);
-                const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-                if (!byDate[key] || getMillis(l.timestamp) > getMillis(byDate[key].ts)) {
-                    byDate[key] = { weight: l.weight, ts: l.timestamp };
+                if (!byDate[l.date] || getMillis(l.timestamp) > getMillis(byDate[l.date].ts)) {
+                    byDate[l.date] = { weight: l.weight, ts: l.timestamp };
                 }
             });
 
@@ -623,10 +553,7 @@
             emptyMsg.classList.add('hidden');
             if (weightChartInstance) { weightChartInstance.destroy(); weightChartInstance = null; }
 
-            const displayLabels = labels.map(l => {
-                const [y, m, d] = l.split('-').map(Number);
-                return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-            });
+            const displayLabels = labels.map(l => parseDateKey(l).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
 
             weightChartInstance = new Chart(canvas.getContext('2d'), {
                 type: 'line',
@@ -678,9 +605,9 @@
             let liftWalkDays = 0, walkDays = 0, restDays = 0;
             let sleepTotal = 0, sleepCount = 0, weightTotal = 0, weightCount = 0;
 
+            const monthPrefix = dateKey(year, month, 1).slice(0, 8);
             logs.forEach(log => {
-                const date = getLogDate(log.timestamp);
-                if (date.getFullYear() !== year || date.getMonth() !== month) return;
+                if (!log.date?.startsWith(monthPrefix)) return;
                 if (log.type === 'sleep')          { sleepTotal  += log.hours;  sleepCount++;  }
                 else if (log.type === 'weight')    { weightTotal += log.weight; weightCount++; }
                 else if (log.type === 'workout_session') {
@@ -711,32 +638,9 @@
         // ── Realtime listeners ─────────────────────────────────────
         let unsubscribers = [];
 
-        async function cleanupOldLogs(uid) {
-            const cutoff = new Date();
-            cutoff.setDate(cutoff.getDate() - 90);
-            cutoff.setHours(0, 0, 0, 0);
-            const cols = ['sleep_logs','weight_logs','diet_breaks','workouts','workout_logs','meal_logs','snack_logs','workout_checks','extra_cal_logs'];
-            for (const col of cols) {
-                const snap = await getDocs(query(collection(db, col), where('userId', '==', uid)));
-                for (const d of snap.docs) {
-                    const data = d.data();
-                    let docDate;
-                    if (data.timestamp?.toDate) {
-                        docDate = data.timestamp.toDate();
-                    } else if (data.date) {
-                        const [y, m, day] = data.date.split('-').map(Number);
-                        docDate = new Date(y, m - 1, day);
-                    } else continue;
-                    if (docDate < cutoff) await deleteDoc(doc(db, col, d.id));
-                }
-            }
-        }
-
         function setupRealtimeLogs() {
             unsubscribers.forEach(fn => fn());
             unsubscribers = [];
-
-            cleanupOldLogs(currentUser.uid);
 
             let dietLogs = [], workoutLogs = [], legacyLogs = [], sleepLogs = [], weightLogs = [], workoutCheckLogs = [], mealLogs = [], snackLogs = [], extraCalLogs = [];
             const refresh = () => {
@@ -748,7 +652,7 @@
                 for (const [fn, arg] of [[renderCalendar, currentLogs], [updateMonthlySummary, currentLogs], [renderWeightChart, currentLogs], [renderWeeklySummary, undefined], [renderTodayTab, undefined]]) {
                     try { arg !== undefined ? fn(arg) : fn(); } catch(e) { console.error(fn.name + ':', e); }
                 }
-                if (_activeModal) {
+                if (_activeModal && !_dayEditState) {
                     const m = document.getElementById('dayModal');
                     if (m && !m.classList.contains('hidden')) {
                         try { window.showDayDetails(_activeModal.year, _activeModal.month, _activeModal.day); } catch(e) {}
@@ -776,6 +680,7 @@
                     else if (log.type === 'sleep')   text = `<span class="text-blue-500 font-medium">Sleep:</span> ${log.hours} hrs`;
                     else if (log._isExtra)          text = `<span class="text-orange-500 font-medium">+${log.calories} cal unplanned:</span> ${escapeHtml(log.note || '—')}`;
                     else if (log.type === 'weight')  text = `<span class="text-purple-500 font-medium">Weight:</span> ${log.weight} lbs`;
+                    else if (log.workoutType) text = `<span class="text-primary font-medium">Workout:</span> ${workoutLabel(log)}`;
                     else text = `<span class="text-primary font-medium">Workout:</span> ${(log.exercises || []).map(e => e.weight ? `${escapeHtml(e.name)} (${e.weight}lbs x ${e.reps})` : `${escapeHtml(e.name)} (${e.value}${e.unit})`).join(', ')}`;
                     return `<li class="p-3 bg-slate-50 rounded-lg border border-slate-100 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1"><div class="flex-1 text-xs sm:text-sm">${text}</div><div class="text-[10px] text-slate-400 whitespace-nowrap">${date}</div></li>`;
                 }).join('');
@@ -783,56 +688,24 @@
 
             const uid = currentUser.uid;
             const q = col => query(collection(db, col), where('userId', '==', uid));
-            // normDoc: normalises date from stored field or derives it from timestamp.
-            // Applied to every collection so l.date === dateStr always works without backfill.
-            const normDoc = (d, typeOverride) => {
-                const r = {id: d.id, ...d.data()};
-                if (typeOverride) r.type = typeOverride;
-                if (r.date) {
-                    r.date = padDate(r.date);
-                } else if (r.timestamp) {
-                    try {
-                        const dt = r.timestamp.toDate ? r.timestamp.toDate() : new Date(r.timestamp);
-                        r.date = `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`;
-                    } catch {}
-                }
-                return r;
-            };
+            const normDoc = (d, type) => normalizeLog({ id: d.id, ...d.data() }, type);
             unsubscribers.push(onSnapshot(q('diet_breaks'),    s => { dietLogs         = s.docs.map(d => normDoc(d, 'diet')); refresh(); }));
             unsubscribers.push(onSnapshot(q('workouts'),       s => { workoutLogs      = s.docs.map(d => normDoc(d, 'workout_session')); refresh(); }));
-            unsubscribers.push(onSnapshot(q('workout_logs'),   s => { legacyLogs       = s.docs.map(d => ({...normDoc(d), type: d.data().type ?? 'workout_session'})); refresh(); }));
+            unsubscribers.push(onSnapshot(q('workout_logs'),   s => { legacyLogs       = s.docs.map(d => normDoc(d, d.data().type ?? 'workout_session')); refresh(); }));
             unsubscribers.push(onSnapshot(q('sleep_logs'),     s => { sleepLogs        = s.docs.map(d => normDoc(d, 'sleep')); refresh(); }));
             unsubscribers.push(onSnapshot(q('weight_logs'),    s => { weightLogs       = s.docs.map(d => normDoc(d, 'weight')); refresh(); }));
-            unsubscribers.push(onSnapshot(q('workout_checks'), s => { workoutCheckLogs = s.docs.map(d => ({...normDoc(d), type: d.data().type ?? 'workout_check'})); refresh(); }));
+            unsubscribers.push(onSnapshot(q('workout_checks'), s => { workoutCheckLogs = s.docs.map(d => normDoc(d, d.data().type ?? 'workout_check')); refresh(); }));
             unsubscribers.push(onSnapshot(q('meal_logs'),      s => { mealLogs         = s.docs.map(d => normDoc(d)); refresh(); }));
             unsubscribers.push(onSnapshot(q('snack_logs'),     s => { snackLogs        = s.docs.map(d => normDoc(d, 'snack')); refresh(); }));
             unsubscribers.push(onSnapshot(q('extra_cal_logs'), s => { extraCalLogs     = s.docs.map(d => normDoc(d, 'extra_cal')); refresh(); }));
-        }
-
-        const WRITE_SCHEMA = {
-            meal_logs:      { meal: 'string', date: 'string', followed: 'boolean', userId: 'string', cal: 'number', protein: 'number' },
-            sleep_logs:     { hours: 'number', date: 'string', userId: 'string' },
-            weight_logs:    { weight: 'number', date: 'string', userId: 'string' },
-            snack_logs:     { slot: 'number', food: 'string', date: 'string', userId: 'string' },
-            extra_cal_logs: { calories: 'number', date: 'string', userId: 'string' },
-        };
-        function validateWrite(colName, data) {
-            const schema = WRITE_SCHEMA[colName];
-            if (!schema) return;
-            for (const [field, type] of Object.entries(schema)) {
-                if (data[field] == null) throw new Error(`${colName}: missing '${field}'`);
-                if (typeof data[field] !== type) throw new Error(`${colName}: '${field}' must be ${type}`);
-                if (type === 'number' && !isFinite(data[field])) throw new Error(`${colName}: '${field}' is not finite`);
-            }
         }
 
         window.saveMealLog = async (mealName, followed, notes = '', cal = null, protein = null) => {
             if (!currentUser) return;
             const dateStr = todayStr();
             const docId   = `${currentUser.uid}_${dateStr}_${mealName.replace(/\s+/g,'_')}`;
-            const resolvedCal     = cal     ?? (followed ? (MEAL_CALS[mealName]     ?? 0) : 0);
-            const resolvedProtein = protein ?? (followed ? (MEAL_PROTEINS[mealName] ?? 0) : 0);
-            const data    = { meal: mealName, date: dateStr, followed, notes, userId: currentUser.uid, timestamp: serverTimestamp(), cal: resolvedCal, protein: resolvedProtein };
+            const macros  = mealMacros({ meal: mealName, followed, cal: cal ?? undefined, protein: protein ?? undefined });
+            const data    = { meal: mealName, date: dateStr, followed, notes, userId: currentUser.uid, timestamp: serverTimestamp(), cal: macros.cal, protein: macros.protein };
             const ref = doc(db, 'meal_logs', docId);
             await dbOp(async () => {
                 validateWrite('meal_logs', data);
@@ -846,15 +719,14 @@
 
         window.saveOffPlanMeal = async (mealName) => {
             const notes   = document.getElementById('offPlanInput')?.value.trim() ?? '';
-            const cal     = parseInt(document.getElementById('offPlanCal')?.value) || 1500;
-            const protein = parseInt(document.getElementById('offPlanProtein')?.value) || 0;
+            const num     = id => { const v = parseInt(document.getElementById(id)?.value); return isFinite(v) && v >= 0 ? v : null; };
             offPlanPendingMeal = null;
-            await saveMealLog(mealName, false, notes, cal, protein || null);
+            await saveMealLog(mealName, false, notes, num('offPlanCal'), num('offPlanProtein'));
         };
 
         window.skipOffPlanNote = async (mealName) => {
             offPlanPendingMeal = null;
-            await saveMealLog(mealName, false, '', MEAL_CALS[mealName] ?? 0, 0);
+            await saveMealLog(mealName, false, '');
         };
 
         window.saveExtraCals = async () => {
@@ -876,13 +748,13 @@
             if (!currentUser) return;
             const dateStr = todayStr();
             const docId   = `${currentUser.uid}_${dateStr}_After-dinner_shake`;
-            const labels  = { shake: 'Protein Shake logged!', latte: 'Vanilla Latte logged!', skip: 'Daily drink skipped.' };
             const ref = doc(db, 'meal_logs', docId);
+            const opt = DRINK_OPTIONS[choice];
             await dbOp(async () => {
-                const drinkData = { meal: 'After-dinner shake', choice, date: dateStr, followed: choice === 'shake', notes: '', cal: DRINK_CALS[choice] ?? 0, protein: DRINK_PROTEINS[choice] ?? 0, userId: currentUser.uid, timestamp: serverTimestamp() };
+                const drinkData = { meal: DRINK, choice, date: dateStr, followed: choice === 'shake', notes: '', cal: opt.cal, protein: opt.protein, userId: currentUser.uid, timestamp: serverTimestamp() };
                 validateWrite('meal_logs', drinkData);
                 await setDoc(ref, drinkData);
-                showToast(labels[choice] || 'Logged!', () => deleteDoc(ref));
+                showToast(choice === 'skip' ? 'Daily drink skipped.' : `${opt.label} logged!`, () => deleteDoc(ref));
             });
         };
 
@@ -892,8 +764,8 @@
             const docId   = `${currentUser.uid}_${dateStr}_snack${slot}`;
             const ref = doc(db, 'snack_logs', docId);
             await dbOp(async () => {
-                const snackCal = SNACK_OPTIONS.find(s => s.name === food)?.cal ?? 0;
-                const snackData = { slot, food, cal: snackCal, date: dateStr, userId: currentUser.uid, timestamp: serverTimestamp() };
+                const { cal, protein } = snackMacros({ food });
+                const snackData = { slot, food, cal, protein, date: dateStr, userId: currentUser.uid, timestamp: serverTimestamp() };
                 validateWrite('snack_logs', snackData);
                 await setDoc(ref, snackData);
                 showToast(`Snack ${slot}: ${food}`, () => deleteDoc(ref));
@@ -910,77 +782,34 @@
             document.getElementById('calendarMonthLabel').innerText = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric' }).format(currentCalendarDate);
 
             const daysInMonth = new Date(year, month + 1, 0).getDate();
-            const daysData = {};
-            for (let i = 1; i <= daysInMonth; i++) daysData[i] = { calsIn: 0, proteinIn: 0, hasLog: false, dietBreak: false };
-
-            // Diet breaks
-            logs.forEach(log => {
-                if (log.type !== 'diet') return;
-                const d = getLogDate(log.timestamp);
-                if (d.getFullYear() !== year || d.getMonth() !== month) return;
-                daysData[d.getDate()].dietBreak = true;
-            });
-
-            // Meal calories + protein
-            currentMealLogs.forEach(ml => {
-                if (!ml.date) return;
-                const [y, m2, d2] = ml.date.split('-').map(Number);
-                if (y !== year || m2 - 1 !== month) return;
-                const choice = ml.meal === 'After-dinner shake' ? (ml.choice ?? (ml.followed ? 'shake' : 'skip')) : null;
-                const cal  = choice !== null ? (DRINK_CALS[choice]     ?? 0) : (ml.followed ? (MEAL_CALS[ml.meal]     ?? 0) : (ml.cal     ?? 0));
-                const prot = choice !== null ? (DRINK_PROTEINS[choice] ?? 0) : (ml.followed ? (MEAL_PROTEINS[ml.meal] ?? 0) : (ml.protein ?? 0));
-                daysData[d2].calsIn    += cal;
-                daysData[d2].proteinIn += prot;
-                daysData[d2].hasLog = true;
-            });
-
-            // Snack calories + protein
-            currentSnackLogs.forEach(sl => {
-                if (!sl.date) return;
-                const [y, m2, d2] = sl.date.split('-').map(Number);
-                if (y !== year || m2 - 1 !== month) return;
-                daysData[d2].calsIn    += SNACK_CAL_ALL[sl.food]      ?? 0;
-                daysData[d2].proteinIn += SNACK_PROTEIN_ALL[sl.food]  ?? 0;
-                daysData[d2].hasLog = true;
-            });
-
-            // Extra (unplanned) calories
-            currentExtraCals.forEach(e => {
-                if (!e.date) return;
-                const [y, m2, d2] = e.date.split('-').map(Number);
-                if (y !== year || m2 - 1 !== month) return;
-                daysData[d2].calsIn += e.calories || 0;
-                daysData[d2].hasLog = true;
-            });
-
+            const dietDates = new Set(logs.filter(l => l.type === 'diet').map(l => l.date));
 
             const cells = [];
             for (let i = 0; i < new Date(year, month, 1).getDay(); i++) cells.push('<div></div>');
             for (let i = 1; i <= daysInMonth; i++) {
-                const d        = daysData[i];
+                const dateStr  = dateKey(year, month, i);
+                const d        = calcDayTotals(dateStr);
                 const isToday  = i === now.getDate() && month === now.getMonth() && year === now.getFullYear();
                 const isFuture = new Date(year, month, i) > now;
 
                 let colorCls  = 'bg-slate-100 border-slate-200 text-slate-400';
                 let scoreHtml = '';
 
-                if (!isFuture && d.hasLog) {
-                    const calDateStr = `${year}-${String(month+1).padStart(2,'0')}-${String(i).padStart(2,'0')}`;
-                    const tdee = getActualTDEE(calDateStr);
-                    const net  = d.calsIn - tdee;
-                    const label = (net > 0 ? '+' : '') + net;
+                if (!isFuture && d.entries > 0) {
+                    const net   = d.calsIn - getActualTDEE(dateStr);
+                    const label = fmtNet(net);
                     if      (net <= -400) colorCls = 'bg-emerald-100 border-emerald-300 text-emerald-800';
                     else if (net <= -200) colorCls = 'bg-lime-100    border-lime-300    text-lime-800';
                     else if (net <=    0) colorCls = 'bg-amber-100   border-amber-300   text-amber-800';
                     else                  colorCls = 'bg-rose-100    border-rose-300    text-rose-800';
-                    const indicator = d.proteinIn >= 160
+                    const indicator = d.proteinIn >= PROTEIN_TARGET
                         ? '<span class="absolute top-0.5 left-0.5 w-2 h-2 rounded-full bg-emerald-500"></span>'
                         : '<span class="absolute top-0.5 left-0.5 text-[8px] leading-none font-black text-rose-500">✗</span>';
                     scoreHtml = `${indicator}<span class="absolute bottom-0.5 left-1/2 -translate-x-1/2 text-[6px] leading-none font-bold opacity-70">${label}</span>`;
                 }
 
                 const ring     = isToday ? 'ring-2 ring-primary ring-offset-1' : '';
-                const dietDot  = d.dietBreak ? '<span class="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-negative"></span>' : '';
+                const dietDot  = dietDates.has(dateStr) ? '<span class="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-negative"></span>' : '';
                 const clickable = !isFuture ? `onclick="showDayDetails(${year},${month},${i})" style="cursor:pointer"` : '';
                 cells.push(`<div ${clickable} class="relative flex items-center justify-center h-10 rounded-lg border ${colorCls} ${ring} text-sm font-medium">${i}${scoreHtml}${dietDot}</div>`);
             }
@@ -1074,30 +903,20 @@
 
         window.showDayDetails = (year, month, day) => {
             _activeModal = {year, month, day};
-            const dateStr = `${year}-${String(month + 1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
-            const dow     = new Date(year, month, day).getDay();
-            const dowName = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][dow];
-            const monName = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][month];
-            document.getElementById('dayModalTitle').textContent = `${dowName}, ${monName} ${day}`;
+            const dateStr = dateKey(year, month, day);
+            document.getElementById('dayModalTitle').textContent =
+                new Date(year, month, day).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 
-            const tdee = getActualTDEE(`${year}-${String(month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`);
-
+            const tdee = getActualTDEE(dateStr);
             const rows = [];
-            const dayStart = new Date(year, month, day).getTime();
-            const dayEnd   = dayStart + 86400000;
+            const inDay = log => log.date === dateStr;
 
-            const inDay = log => {
-                if (log.date) { const [y,m,d2] = log.date.split('-').map(Number); return y===year && m-1===month && d2===day; }
-                const ms = getMillis(log.timestamp);
-                return ms >= dayStart && ms < dayEnd;
-            };
-
-            const addRow = (label, value, success, editFn) => {
+            const addRow = (label, value, success, editFn, editLabel = 'Edit') => {
                 const bg   = success === true  ? 'bg-emerald-50 border-emerald-100' :
                              success === false ? 'bg-orange-50 border-orange-100'  : 'bg-slate-50 border-slate-100';
                 const icon = success === true  ? '<span class="text-emerald-500 font-bold">✓</span>' :
                              success === false ? '<span class="text-orange-500 font-bold">✗</span>' : '<span class="text-slate-400">—</span>';
-                const editBtn = editFn ? `<button onclick="${editFn}" class="text-[11px] text-slate-400 hover:text-indigo-600 shrink-0 px-1 ml-1 transition-colors">Edit</button>` : '';
+                const editBtn = editFn ? `<button onclick="${editFn}" class="text-[11px] text-slate-400 hover:text-indigo-600 shrink-0 px-1 ml-1 transition-colors">${editLabel}</button>` : '';
                 rows.push(`<div class="flex items-center gap-3 p-3 ${bg} rounded-xl border">
                     ${icon}
                     <p class="flex-1 text-sm font-medium text-slate-700">${label}</p>
@@ -1118,16 +937,12 @@
             MEALS.forEach(m => {
                 const ml = currentMealLogs.find(l => l.date === dateStr && l.meal === m.name);
                 if (!ml) return;
-                if (m.name === 'After-dinner shake') {
-                    const choice = ml.choice ?? (ml.followed ? 'shake' : 'skip');
-                    const drinkCal = DRINK_CALS[choice] ?? 0;
-                    const drinkLabel = choice === 'shake' ? 'Protein Shake' : choice === 'latte' ? 'Vanilla Latte' : 'Skipped';
-                    const drinkVal = drinkCal > 0 ? `${drinkLabel} · ${drinkCal} cal` : drinkLabel;
-                    addRow('Daily Drink', drinkVal, true);
+                if (m.name === DRINK) {
+                    addRow('Daily Drink', drinkLabel(ml), true);
                 } else {
-                    const mCal = ml.followed ? (MEAL_CALS[m.name] ?? 0) : (ml.cal ?? MEAL_CALS[m.name] ?? 0);
+                    const { cal: mCal, protein: mPro } = mealMacros(ml);
                     const mStatus = ml.followed ? 'On plan' : 'Off plan';
-                    const mProStr = !ml.followed && ml.protein ? ` · ${ml.protein}g protein` : '';
+                    const mProStr = !ml.followed && mPro ? ` · ${mPro}g protein` : '';
                     const mEditFn = !ml.followed ? `editDayRow('meal','${ml.id}',${year},${month},${day})` : null;
                     addRow(m.name, `${mStatus} · ${mCal} cal${mProStr}`, ml.followed, mEditFn);
                 }
@@ -1137,8 +952,7 @@
             [1, 2].forEach(slot => {
                 const sl = currentSnackLogs.find(l => l.date === dateStr && l.slot === slot);
                 if (!sl) return;
-                const sCal = sl.cal ?? SNACK_CAL_ALL[sl.food] ?? null;
-                addRow(`Snack ${slot}`, sCal != null ? `${sl.food} · ${sCal} cal` : sl.food, true);
+                addRow(`Snack ${slot}`, `${escapeHtml(sl.food)} · ${snackMacros(sl).cal} cal`, true);
             });
 
             // Extra (unplanned) calories
@@ -1150,10 +964,9 @@
             }
 
             // Workout
-            const wLog = currentLogs.find(l => l.type === 'workout_session' && l.date === dateStr);
+            const wLog = findWorkout(dateStr);
             if (wLog) {
-                const wtLabels = { lift_walk: 'Lift + Walk', walk: 'Walk', rest: 'Rest' };
-                addRow('Workout', wtLabels[wLog.workoutType] ?? wLog.workoutType, true, `undoLog('workout_checks','${wLog.id}')`);
+                addRow('Workout', workoutLabel(wLog), true, `undoLog('workout_checks','${wLog.id}')`, 'Change');
                 if (wLog.exercises) {
                     wLog.exercises.forEach(ex => {
                         let detail;
@@ -1176,7 +989,7 @@
             const { calsIn, proteinIn } = calcDayTotals(dateStr);
 
             if (calsIn > 0 || proteinIn > 0) {
-                const proteinTarget = 160;
+                const proteinTarget = PROTEIN_TARGET;
                 const proMet    = proteinIn >= proteinTarget;
                 const proColor  = proMet ? 'text-emerald-600' : 'text-amber-500';
                 const proBar    = proMet ? 'bg-emerald-400' : 'bg-amber-400';
@@ -1185,7 +998,7 @@
                 let calBlock = '';
                 if (calsIn > 0) {
                     const net      = calsIn - tdee;
-                    const netLabel = (net > 0 ? '+' : '') + net;
+                    const netLabel = fmtNet(net);
                     const netColor = net <= 0 ? 'text-emerald-600' : 'text-rose-500';
                     const barPct   = Math.min(100, Math.round(calsIn / tdee * 100));
                     const barColor = net <= 0 ? 'bg-emerald-400' : 'bg-rose-400';
