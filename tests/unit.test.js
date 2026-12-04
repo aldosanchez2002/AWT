@@ -80,12 +80,12 @@ describe('normalizeLog', () => {
 
 describe('mealMacros', () => {
     test('on-plan meals use the plan in effect on that date, ignoring stored fields', () => {
-        assert.deepEqual(mealMacros({ meal: 'Lunch', date: '2026-12-04', followed: true, cal: 550, protein: 50 }), { cal: 925, protein: 95, fiber: 15 });
-        assert.deepEqual(mealMacros({ meal: 'Lunch', date: '2026-12-05', followed: true }), { cal: 795, protein: 71, fiber: 22 });
+        assert.deepEqual(mealMacros({ meal: 'Lunch', date: '2026-12-04', followed: true, cal: 550, protein: 50 }), { cal: 815, protein: 101, fiber: 15 }); // blended 80/15/5 mix
+        assert.deepEqual(mealMacros({ meal: 'Lunch', date: '2026-12-05', followed: true }), { cal: 730, protein: 74, fiber: 22 });
     });
     test('off-plan fallback cal follows the plan in effect on that date', () => {
-        assert.equal(mealMacros({ meal: 'Lunch', date: '2026-11-01', followed: false }).cal, 925);
-        assert.equal(mealMacros({ meal: 'Lunch', date: '2027-01-01', followed: false }).cal, 795);
+        assert.equal(mealMacros({ meal: 'Lunch', date: '2026-11-01', followed: false }).cal, 815);
+        assert.equal(mealMacros({ meal: 'Lunch', date: '2027-01-01', followed: false }).cal, 730);
     });
     test('off-plan uses stored values', () => {
         assert.deepEqual(mealMacros({ meal: 'Dinner', followed: false, cal: 900, protein: 75, fiber: 6 }), { cal: 900, protein: 75, fiber: 6 });
@@ -106,11 +106,11 @@ describe('mealMacros', () => {
 describe('planFor', () => {
     test('no date returns the latest plan', () => {
         assert.equal(planFor('Lunch').cal, MEAL_CALS.Lunch);
-        assert.equal(MEAL_CALS.Lunch, 795);
+        assert.equal(MEAL_CALS.Lunch, 730);
     });
     test('change applies from its effective date onward', () => {
-        assert.equal(planFor('Lunch', '2026-12-04').cal, 925);
-        assert.equal(planFor('Lunch', '2026-12-05').cal, 795);
+        assert.equal(planFor('Lunch', '2026-12-04').cal, 815);
+        assert.equal(planFor('Lunch', '2026-12-05').cal, 730);
     });
     test('unknown meal returns zeros', () => {
         assert.deepEqual(planFor('Brunch', D), { cal: 0, protein: 0, fiber: 0 });
@@ -118,6 +118,30 @@ describe('planFor', () => {
     test('dinner fiber rises with the 1 cup broccoli change', () => {
         assert.equal(planFor('Dinner', '2026-12-04').fiber, 3);
         assert.equal(planFor('Dinner', '2026-12-05').fiber, 6);
+    });
+});
+
+describe('lunch protein variants', () => {
+    test('logged protein uses its own macros', () => {
+        assert.deepEqual(mealMacros({ meal: 'Lunch', date: '2026-12-05', followed: true, variant: 'chicken' }), { cal: 715, protein: 77, fiber: 22 });
+        assert.deepEqual(mealMacros({ meal: 'Lunch', date: '2026-12-05', followed: true, variant: 'salmon' }), { cal: 785, protein: 62, fiber: 22 });
+        assert.deepEqual(mealMacros({ meal: 'Lunch', date: '2026-12-05', followed: true, variant: 'beef' }), { cal: 795, protein: 71, fiber: 22 });
+    });
+    test('older lunches use the 10 oz values', () => {
+        assert.equal(planFor('Lunch', '2026-12-01', 'chicken').cal, 790);
+        assert.equal(planFor('Lunch', '2026-12-01', 'beef').cal, 925);
+    });
+    test('unknown variant falls back to the blend', () => {
+        assert.deepEqual(planFor('Lunch', '2026-12-05', 'tofu'), planFor('Lunch', '2026-12-05'));
+    });
+    test('meals without variants ignore the variant argument', () => {
+        assert.equal(planFor('Dinner', '2026-12-05', 'chicken').cal, 555);
+    });
+    test('meals alone reach the protein target except on salmon days', () => {
+        const day = v => ['Breakfast', 'Dinner'].reduce((s, m) => s + planFor(m, '2026-12-05').protein, planFor('Lunch', '2026-12-05', v).protein);
+        assert.ok(day('chicken') >= PROTEIN_TARGET);
+        assert.ok(day('beef') >= PROTEIN_TARGET);
+        assert.equal(day('salmon'), 151);
     });
 });
 

@@ -2,7 +2,7 @@
         import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, collection, addDoc, doc, setDoc, onSnapshot, serverTimestamp, query, where, deleteDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
         import {
-            PROTEIN_TARGET, FIBER_TARGET, MEALS, DRINK, planFor, DRINK_OPTIONS, SNACK_OPTIONS, WORKOUTS,
+            PROTEIN_TARGET, FIBER_TARGET, MEALS, DRINK, planFor, hasVariants, LUNCH_PROTEINS, DRINK_OPTIONS, SNACK_OPTIONS, WORKOUTS,
             dateKey, ymd, todayStr, parseDateKey, getLogDate, getMillis, normalizeLog,
             drinkChoice, mealMacros, snackMacros, calcDayTotals as calcTotals, tdeeFor, fmtNet, average, validateWrite,
         } from './logic.js';
@@ -82,6 +82,7 @@
             const d = DRINK_OPTIONS[drinkChoice(ml)] ?? DRINK_OPTIONS.skip;
             return d.cal > 0 ? `${d.label} · ${d.cal} cal` : d.label;
         };
+        const variantSuffix = ml => LUNCH_PROTEINS[ml.variant] ? ` · ${LUNCH_PROTEINS[ml.variant]}` : '';
         const workoutLabel = w => WORKOUTS[w.workoutType]?.label ?? escapeHtml(w.workoutType);
 
         function completedItem(label, value, success, actionFn, actionLabel = 'Edit') {
@@ -315,7 +316,7 @@
                 const mealLog = currentMealLogs.find(l => l.date === dateStr && l.meal === m.name);
                 if (mealLog) {
                     const mCal = mealMacros(mealLog).cal;
-                    const val = mealLog.followed ? `On plan · ${mCal} cal` : `Off plan${mealLog.notes ? ' · ' + escapeHtml(mealLog.notes) : ''} · ${mCal} cal`;
+                    const val = mealLog.followed ? `On plan${variantSuffix(mealLog)} · ${mCal} cal` : `Off plan${mealLog.notes ? ' · ' + escapeHtml(mealLog.notes) : ''} · ${mCal} cal`;
                     done.push(completedItem(m.name, val, mealLog.followed, `undoLog('meal_logs','${mealLog.id}')`, 'Undo'));
                 } else if (offPlanPendingMeal === m.name) {
                     active.push(`
@@ -345,27 +346,27 @@
                             </div>
                         </div>`);
                 } else {
-                    const on  = `<button onclick="saveMealLog('${m.name}',true)"             class="flex-1 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors">✓ On plan</button>`;
-                    const off = `<button onclick="startOffPlanEntry('${m.name}')" class="flex-1 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-red-300 hover:text-red-500 transition-colors">✗ Off plan</button>`;
-                    if (hour >= m.start) {
-                        active.push(`
-                            <div class="flex items-center gap-3 p-3 bg-white border border-slate-200 shadow-sm rounded-xl">
-                                <div class="flex-1 min-w-0">
-                                    <p class="text-sm font-semibold text-slate-800">${m.name}</p>
-                                    <p class="text-xs text-slate-400">${fmt(m.start)}–${fmt(m.end)}</p>
-                                </div>
+                    const btnCls = 'flex-1 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 transition-colors whitespace-nowrap';
+                    const off = `<button onclick="startOffPlanEntry('${m.name}')" class="${btnCls} hover:border-red-300 hover:text-red-500">✗ Off plan</button>`;
+                    const variants = hasVariants(m.name, dateStr);
+                    const on = variants
+                        ? Object.entries(LUNCH_PROTEINS).map(([v, label]) =>
+                            `<button onclick="saveMealLog('${m.name}',true,{variant:'${v}'})" class="${btnCls} hover:border-emerald-300 hover:text-emerald-600">✓ ${label}</button>`).join('')
+                        : `<button onclick="saveMealLog('${m.name}',true)" class="${btnCls} hover:border-emerald-300 hover:text-emerald-600">✓ On plan</button>`;
+                    const isActive = hour >= m.start;
+                    const cardCls  = isActive ? 'bg-white border-slate-200 shadow-sm' : 'bg-slate-50 border-slate-200';
+                    const title    = `<p class="text-sm font-semibold ${isActive ? 'text-slate-800' : 'text-slate-600'}">${m.name}</p>
+                                      <p class="text-xs text-slate-400">${fmt(m.start)}–${fmt(m.end)}</p>`;
+                    const card = variants
+                        ? `<div class="p-3 border rounded-xl ${cardCls}">
+                                <div class="mb-2">${title}</div>
+                                <div class="flex gap-2">${on}${off}</div>
+                            </div>`
+                        : `<div class="flex items-center gap-3 p-3 border rounded-xl ${cardCls}">
+                                <div class="flex-1 min-w-0">${title}</div>
                                 <div class="flex gap-2 shrink-0">${on}${off}</div>
-                            </div>`);
-                    } else {
-                        future.push(`
-                            <div class="flex items-center gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl">
-                                <div class="flex-1 min-w-0">
-                                    <p class="text-sm font-semibold text-slate-600">${m.name}</p>
-                                    <p class="text-xs text-slate-400">${fmt(m.start)}–${fmt(m.end)}</p>
-                                </div>
-                                <div class="flex gap-2 shrink-0">${on}${off}</div>
-                            </div>`);
-                    }
+                            </div>`;
+                    (isActive ? active : future).push(card);
                 }
             });
 
@@ -702,17 +703,18 @@
             unsubscribers.push(onSnapshot(q('extra_cal_logs'), s => { extraCalLogs     = s.docs.map(d => normDoc(d, 'extra_cal')); refresh(); }));
         }
 
-        window.saveMealLog = async (mealName, followed, notes = '', cal = null, protein = null, fiber = null) => {
+        window.saveMealLog = async (mealName, followed, { notes = '', cal = null, protein = null, fiber = null, variant = null } = {}) => {
             if (!currentUser) return;
             const dateStr = todayStr();
             const docId   = `${currentUser.uid}_${dateStr}_${mealName.replace(/\s+/g,'_')}`;
-            const macros  = mealMacros({ meal: mealName, date: dateStr, followed, cal: cal ?? undefined, protein: protein ?? undefined, fiber: fiber ?? undefined });
+            const macros  = mealMacros({ meal: mealName, date: dateStr, followed, variant: variant ?? undefined, cal: cal ?? undefined, protein: protein ?? undefined, fiber: fiber ?? undefined });
             const data    = { meal: mealName, date: dateStr, followed, notes, userId: currentUser.uid, timestamp: serverTimestamp(), ...macros };
+            if (variant) data.variant = variant;
             const ref = doc(db, 'meal_logs', docId);
             await dbOp(async () => {
                 validateWrite('meal_logs', data);
                 await setDoc(ref, data);
-                const label = followed ? `${mealName} ✓` : `${mealName} logged`;
+                const label = followed ? `${mealName}${variant ? ' · ' + LUNCH_PROTEINS[variant] : ''} ✓` : `${mealName} logged`;
                 showToast(label, () => deleteDoc(ref));
             });
         };
@@ -723,12 +725,12 @@
             const notes   = document.getElementById('offPlanInput')?.value.trim() ?? '';
             const num     = id => { const v = parseInt(document.getElementById(id)?.value); return isFinite(v) && v >= 0 ? v : null; };
             offPlanPendingMeal = null;
-            await saveMealLog(mealName, false, notes, num('offPlanCal'), num('offPlanProtein'), num('offPlanFiber'));
+            await saveMealLog(mealName, false, { notes, cal: num('offPlanCal'), protein: num('offPlanProtein'), fiber: num('offPlanFiber') });
         };
 
         window.skipOffPlanNote = async (mealName) => {
             offPlanPendingMeal = null;
-            await saveMealLog(mealName, false, '');
+            await saveMealLog(mealName, false);
         };
 
         window.saveExtraCals = async () => {
@@ -932,7 +934,7 @@
                     addRow('Daily Drink', drinkLabel(ml), true);
                 } else {
                     const { cal: mCal, protein: mPro, fiber: mFib } = mealMacros(ml);
-                    const mStatus = ml.followed ? 'On plan' : 'Off plan';
+                    const mStatus = ml.followed ? `On plan${variantSuffix(ml)}` : 'Off plan';
                     const mProStr = !ml.followed ? `${mPro ? ` · ${mPro}g protein` : ''}${mFib ? ` · ${mFib}g fiber` : ''}` : '';
                     const mEditFn = !ml.followed ? `editDayRow('meal','${ml.id}',${year},${month},${day})` : null;
                     addRow(m.name, `${mStatus} · ${mCal} cal${mProStr}`, ml.followed, mEditFn);

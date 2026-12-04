@@ -11,18 +11,43 @@ export const MEALS = [
 ];
 export const DRINK = 'After-dinner shake';
 
+// Lunch protein choices, and how often each is eaten (used when a lunch was logged without one).
+export const LUNCH_PROTEINS = { chicken: 'Chicken', salmon: 'Salmon', beef: 'Beef' };
+const LUNCH_MIX = { chicken: 0.80, salmon: 0.15, beef: 0.05 };
+
 // Plan values by effective date, so changing the plan never rewrites past days.
+// An entry either has fixed macros or `variants` (one per protein choice).
 export const MEAL_PLAN = {
     Breakfast: [{ from: '', cal: 680, protein: 45, fiber: 8 }],
-    Lunch:     [{ from: '', cal: 925, protein: 95, fiber: 15 },             // 10 oz arrachera + salad
-                { from: '2026-12-05', cal: 795, protein: 71, fiber: 22 }],  // 6 oz arrachera + salad, extra ½ cup black beans
-    Dinner:    [{ from: '', cal: 525, protein: 42, fiber: 3 },              // white rice, ½ cup broccoli
-                { from: '2026-12-05', cal: 555, protein: 44, fiber: 6 }],   // white rice, 1 cup broccoli
+    Lunch: [
+        { from: '', variants: {                       // 10 oz cooked protein + salad
+            chicken: { cal: 790, protein: 105, fiber: 15 },
+            salmon:  { cal: 910, protein: 79,  fiber: 15 },
+            beef:    { cal: 925, protein: 95,  fiber: 15 },
+        } },
+        { from: '2026-12-05', variants: {             // 6 oz cooked protein + salad with extra ½ cup black beans
+            chicken: { cal: 715, protein: 77, fiber: 22 },
+            salmon:  { cal: 785, protein: 62, fiber: 22 },
+            beef:    { cal: 795, protein: 71, fiber: 22 },
+        } },
+    ],
+    Dinner: [{ from: '', cal: 525, protein: 42, fiber: 3 },              // white rice, ½ cup broccoli
+             { from: '2026-12-05', cal: 555, protein: 44, fiber: 6 }],   // white rice, 1 cup broccoli
 };
-export const planFor = (meal, date) => {
+
+const blend = variants => {
+    const avg = k => Math.round(Object.entries(LUNCH_MIX).reduce((s, [v, w]) => s + (variants[v]?.[k] ?? 0) * w, 0));
+    return { cal: avg('cal'), protein: avg('protein'), fiber: avg('fiber') };
+};
+
+export const planFor = (meal, date, variant) => {
     const entries = MEAL_PLAN[meal] ?? [];
-    return (date ? entries.filter(p => p.from <= date) : entries).at(-1) ?? { cal: 0, protein: 0, fiber: 0 };
+    const entry = (date ? entries.filter(p => p.from <= date) : entries).at(-1);
+    if (!entry) return { cal: 0, protein: 0, fiber: 0 };
+    if (!entry.variants) return { cal: entry.cal, protein: entry.protein, fiber: entry.fiber };
+    return entry.variants[variant] ?? blend(entry.variants);
 };
+export const hasVariants = (meal, date) => !!(MEAL_PLAN[meal] ?? []).filter(p => !date || p.from <= date).at(-1)?.variants;
 export const MEAL_CALS = Object.fromEntries(Object.keys(MEAL_PLAN).map(m => [m, planFor(m).cal]));
 
 // The drink is no longer part of the plan; these stay so past drink logs keep counting.
@@ -87,7 +112,7 @@ export const mealMacros = ml => {
         const d = DRINK_OPTIONS[drinkChoice(ml)] ?? DRINK_OPTIONS.skip;
         return { cal: d.cal, protein: d.protein, fiber: d.fiber };
     }
-    const plan = planFor(ml.meal, ml.date);
+    const plan = planFor(ml.meal, ml.date, ml.variant);
     if (ml.followed) return { cal: plan.cal, protein: plan.protein, fiber: plan.fiber };
     return { cal: ml.cal ?? plan.cal, protein: ml.protein ?? 0, fiber: ml.fiber ?? 0 };
 };
