@@ -5,8 +5,8 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    PROTEIN_TARGET, MEAL_CALS, MEAL_PROTEINS, DRINK_OPTIONS, SNACK_OPTIONS, WORKOUTS, BASE_TDEE,
-    dateKey, ymd, padDate, normalizeLog, mealMacros, snackMacros, calcDayTotals, tdeeFor,
+    PROTEIN_TARGET, MEAL_CALS, DRINK_OPTIONS, SNACK_OPTIONS, WORKOUTS, BASE_TDEE,
+    dateKey, ymd, padDate, normalizeLog, planFor, mealMacros, snackMacros, calcDayTotals, tdeeFor,
     meetsProteinTarget, fmtNet, average, validateWrite,
 } from '../js/logic.js';
 
@@ -79,8 +79,13 @@ describe('normalizeLog', () => {
 });
 
 describe('mealMacros', () => {
-    test('on-plan meals always use current plan values, ignoring stored fields', () => {
-        assert.deepEqual(mealMacros({ meal: 'Lunch', followed: true, cal: 550, protein: 50 }), { cal: 925, protein: 95 });
+    test('on-plan meals use the plan in effect on that date, ignoring stored fields', () => {
+        assert.deepEqual(mealMacros({ meal: 'Lunch', date: '2026-12-04', followed: true, cal: 550, protein: 50 }), { cal: 925, protein: 95 });
+        assert.deepEqual(mealMacros({ meal: 'Lunch', date: '2026-12-05', followed: true }), { cal: 685, protein: 64 });
+    });
+    test('off-plan fallback cal follows the plan in effect on that date', () => {
+        assert.equal(mealMacros({ meal: 'Lunch', date: '2026-11-01', followed: false }).cal, 925);
+        assert.equal(mealMacros({ meal: 'Lunch', date: '2027-01-01', followed: false }).cal, 685);
     });
     test('off-plan uses stored values', () => {
         assert.deepEqual(mealMacros({ meal: 'Dinner', followed: false, cal: 900, protein: 75 }), { cal: 900, protein: 75 });
@@ -95,6 +100,20 @@ describe('mealMacros', () => {
     test('drink with no choice: followed → shake, else skip', () => {
         assert.equal(mealMacros({ meal: 'After-dinner shake', followed: true }).cal, 300);
         assert.equal(mealMacros({ meal: 'After-dinner shake', followed: false }).cal, 0);
+    });
+});
+
+describe('planFor', () => {
+    test('no date returns the latest plan', () => {
+        assert.equal(planFor('Lunch').cal, MEAL_CALS.Lunch);
+        assert.equal(MEAL_CALS.Lunch, 685);
+    });
+    test('change applies from its effective date onward', () => {
+        assert.equal(planFor('Lunch', '2026-12-04').cal, 925);
+        assert.equal(planFor('Lunch', '2026-12-05').cal, 685);
+    });
+    test('unknown meal returns zeros', () => {
+        assert.deepEqual(planFor('Brunch', D), { cal: 0, protein: 0 });
     });
 });
 
@@ -133,8 +152,9 @@ describe('calcDayTotals', () => {
 
     test('full on-plan day totals match the plan constants', () => {
         const r = calcDayTotals(D, fullDay, snacks);
-        assert.equal(r.calsIn, sum(MEAL_CALS.Breakfast, MEAL_CALS.Lunch, MEAL_CALS.Dinner, DRINK_OPTIONS.shake.cal, 110, 25));
-        assert.equal(r.proteinIn, sum(MEAL_PROTEINS.Breakfast, MEAL_PROTEINS.Lunch, MEAL_PROTEINS.Dinner, DRINK_OPTIONS.shake.protein, 11, 1));
+        const p = m => planFor(m, D);
+        assert.equal(r.calsIn, sum(p('Breakfast').cal, p('Lunch').cal, p('Dinner').cal, DRINK_OPTIONS.shake.cal, 110, 25));
+        assert.equal(r.proteinIn, sum(p('Breakfast').protein, p('Lunch').protein, p('Dinner').protein, DRINK_OPTIONS.shake.protein, 11, 1));
     });
     test('full on-plan day meets the protein target', () => {
         assert.ok(meetsProteinTarget(calcDayTotals(D, fullDay, snacks).proteinIn));

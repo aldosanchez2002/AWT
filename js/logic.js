@@ -3,15 +3,28 @@
 export const PROTEIN_TARGET = 160;
 
 export const MEALS = [
-    { name: 'Breakfast',          cal: 680, protein: 45, start: 6,  end: 11 },
-    { name: 'Lunch',              cal: 925, protein: 95, start: 11, end: 17 },
-    { name: 'Dinner',             cal: 525, protein: 42, start: 17, end: 21 },
-    { name: 'After-dinner shake', cal: 300, protein: 36, start: 21, end: 24 },
+    { name: 'Breakfast',          start: 6,  end: 11 },
+    { name: 'Lunch',              start: 11, end: 17 },
+    { name: 'Dinner',             start: 17, end: 21 },
+    { name: 'After-dinner shake', start: 21, end: 24 }, // the Daily Drink slot; name kept for existing records
 ];
 export const DRINK = 'After-dinner shake';
-export const MEAL_CALS     = Object.fromEntries(MEALS.filter(m => m.name !== DRINK).map(m => [m.name, m.cal]));
-export const MEAL_PROTEINS = Object.fromEntries(MEALS.filter(m => m.name !== DRINK).map(m => [m.name, m.protein]));
 
+// Plan values by effective date, so changing the plan never rewrites past days.
+export const MEAL_PLAN = {
+    Breakfast: [{ from: '', cal: 680, protein: 45 }],
+    Lunch:     [{ from: '', cal: 925, protein: 95 },   // 10 oz arrachera + salad
+                { from: '2026-12-05', cal: 685, protein: 64 }], // 6 oz arrachera + salad
+    Dinner:    [{ from: '', cal: 525, protein: 42 }],
+};
+export const planFor = (meal, date) => {
+    const entries = MEAL_PLAN[meal] ?? [];
+    return (date ? entries.filter(p => p.from <= date) : entries).at(-1) ?? { cal: 0, protein: 0 };
+};
+export const MEAL_CALS     = Object.fromEntries(Object.keys(MEAL_PLAN).map(m => [m, planFor(m).cal]));
+export const MEAL_PROTEINS = Object.fromEntries(Object.keys(MEAL_PLAN).map(m => [m, planFor(m).protein]));
+
+// shake is no longer offered in the picker but stays here so past shake logs keep counting.
 export const DRINK_OPTIONS = {
     shake: { label: 'Protein Shake', cal: 300, protein: 36 },
     latte: { label: 'Vanilla Latte', cal: 107, protein: 8  },
@@ -72,8 +85,9 @@ export const mealMacros = ml => {
         const d = DRINK_OPTIONS[drinkChoice(ml)] ?? DRINK_OPTIONS.skip;
         return { cal: d.cal, protein: d.protein };
     }
-    if (ml.followed) return { cal: MEAL_CALS[ml.meal] ?? 0, protein: MEAL_PROTEINS[ml.meal] ?? 0 };
-    return { cal: ml.cal ?? MEAL_CALS[ml.meal] ?? 0, protein: ml.protein ?? 0 };
+    const plan = planFor(ml.meal, ml.date);
+    if (ml.followed) return { cal: plan.cal, protein: plan.protein };
+    return { cal: ml.cal ?? plan.cal, protein: ml.protein ?? 0 };
 };
 
 export const snackMacros = sl => {

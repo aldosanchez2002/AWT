@@ -80,16 +80,17 @@ test('Plan tab shows calorie targets', async ({ page }) => {
     await page.locator('#tab-btn-plan').click();
     const plan = page.locator('#tab-plan');
     await expect(plan.getByText(/~680 cal/)).toBeVisible(); // Breakfast
-    await expect(plan.getByText(/~925 cal/)).toBeVisible(); // Lunch
+    await expect(plan.getByText(/~685 cal/)).toBeVisible(); // Lunch
     await expect(plan.getByText(/~525 cal/)).toBeVisible(); // Dinner
-    // Shake is in a collapsible section — expand it first
+    // Drink is in a collapsible section — expand it first
     await page.locator('button', { hasText: 'Daily Drink' }).click();
-    await expect(plan.getByText(/300 cal/)).toBeVisible();
+    await expect(plan.getByText(/107 cal/)).toBeVisible();
+    await expect(plan.getByText(/Protein Shake/)).toHaveCount(0);
 });
 
 test('Plan tab shows daily calorie range', async ({ page }) => {
     await page.locator('#tab-btn-plan').click();
-    await expect(page.locator('#tab-plan').getByText(/2,180.*2,650 cal/)).toBeVisible();
+    await expect(page.locator('#tab-plan').getByText(/1,940.*2,217 cal/)).toBeVisible();
 });
 
 test('Plan tab shows TDEE for each workout type', async ({ page }) => {

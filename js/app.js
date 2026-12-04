@@ -2,7 +2,7 @@
         import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, collection, addDoc, doc, setDoc, onSnapshot, serverTimestamp, query, where, deleteDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
         import {
-            PROTEIN_TARGET, MEALS, DRINK, MEAL_PROTEINS, DRINK_OPTIONS, SNACK_OPTIONS, WORKOUTS,
+            PROTEIN_TARGET, MEALS, DRINK, planFor, DRINK_OPTIONS, SNACK_OPTIONS, WORKOUTS,
             dateKey, ymd, todayStr, parseDateKey, getLogDate, getMillis, normalizeLog,
             drinkChoice, mealMacros, snackMacros, calcDayTotals as calcTotals, tdeeFor, fmtNet, average, validateWrite,
         } from './logic.js';
@@ -325,7 +325,7 @@
                             </div>
                             <div class="flex items-center gap-2 mb-2">
                                 <label class="text-xs text-slate-500 shrink-0">Est. protein (g)</label>
-                                <input type="number" id="offPlanProtein" value="${MEAL_PROTEINS[m.name] || 0}" min="0"
+                                <input type="number" id="offPlanProtein" value="${planFor(m.name, dateStr).protein}" min="0"
                                     class="flex-1 p-2 border border-slate-300 rounded-lg bg-white text-sm text-center focus:outline-none focus:ring-2 focus:ring-orange-300">
                             </div>
                             <div class="flex gap-2">
@@ -364,7 +364,6 @@
                 done.push(completedItem('Daily Drink', drinkLabel(eveningDrinkLog), true, `undoLog('meal_logs','${eveningDrinkLog.id}')`, 'Undo'));
             } else {
                 const drinkBtns = [
-                    `<button onclick="saveEveningDrink('shake')" class="px-2.5 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors whitespace-nowrap">Protein Shake</button>`,
                     `<button onclick="saveEveningDrink('latte')" class="px-2.5 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-amber-300 hover:text-amber-600 transition-colors whitespace-nowrap">Vanilla Latte</button>`,
                     `<button onclick="saveEveningDrink('skip')"  class="px-2.5 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-slate-400 hover:text-slate-600 transition-colors whitespace-nowrap">Skip</button>`,
                 ].join('');
@@ -704,7 +703,7 @@
             if (!currentUser) return;
             const dateStr = todayStr();
             const docId   = `${currentUser.uid}_${dateStr}_${mealName.replace(/\s+/g,'_')}`;
-            const macros  = mealMacros({ meal: mealName, followed, cal: cal ?? undefined, protein: protein ?? undefined });
+            const macros  = mealMacros({ meal: mealName, date: dateStr, followed, cal: cal ?? undefined, protein: protein ?? undefined });
             const data    = { meal: mealName, date: dateStr, followed, notes, userId: currentUser.uid, timestamp: serverTimestamp(), cal: macros.cal, protein: macros.protein };
             const ref = doc(db, 'meal_logs', docId);
             await dbOp(async () => {
