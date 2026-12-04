@@ -1,6 +1,6 @@
         import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, collection, addDoc, doc, setDoc, onSnapshot, serverTimestamp, query, where, getDocs, deleteDoc, updateDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, collection, addDoc, doc, setDoc, onSnapshot, serverTimestamp, query, where, getDocs, deleteDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         const userFirebaseConfig = {
             apiKey: "AIzaSyD2tz4O41nHGlWii8tJJk9mDnwlWz7s4WI",
@@ -79,11 +79,11 @@
             currentMealLogs.filter(ml => ml.date === dateStr).forEach(ml => {
                 if (ml.meal === 'After-dinner shake') {
                     const choice = ml.choice ?? (ml.followed ? 'shake' : 'skip');
-                    calsIn    += ml.cal     ?? DRINK_CALS[choice]    ?? 0;
-                    proteinIn += ml.protein ?? DRINK_PROTEINS[choice] ?? 0;
+                    calsIn    += DRINK_CALS[choice]    ?? 0;
+                    proteinIn += DRINK_PROTEINS[choice] ?? 0;
                 } else {
-                    calsIn    += ml.cal     ?? (ml.followed ? (MEAL_CALS[ml.meal]     ?? 0) : 0);
-                    proteinIn += ml.protein ?? (ml.followed ? (MEAL_PROTEINS[ml.meal] ?? 0) : 0);
+                    calsIn    += ml.followed ? (MEAL_CALS[ml.meal]     ?? 0) : (ml.cal     ?? 0);
+                    proteinIn += ml.followed ? (MEAL_PROTEINS[ml.meal] ?? 0) : (ml.protein ?? 0);
                 }
             });
             currentSnackLogs.filter(sl => sl.date === dateStr).forEach(sl => {
@@ -581,6 +581,17 @@
             });
         };
 
+        window.saveWorkoutForDate = async (workoutType, year, month, day) => {
+            if (!currentUser) return;
+            const dateStr = `${year}-${String(month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+            const docId   = `${currentUser.uid}_${dateStr}_workout_session`;
+            const labels  = { lift_walk: 'Lift + Walk logged!', walk: 'Walk logged!', rest: 'Rest day logged.' };
+            await dbOp(async () => {
+                await setDoc(doc(db, 'workout_checks', docId), { workoutType, date: dateStr, type: 'workout_session', userId: currentUser.uid, timestamp: serverTimestamp() });
+                showToast(labels[workoutType] ?? 'Workout logged!');
+            });
+        };
+
         // ── Weight Trend Chart ────────────────────────────────────
         let weightChartInstance = null;
         function renderWeightChart(logs) {
@@ -737,6 +748,12 @@
                 for (const [fn, arg] of [[renderCalendar, currentLogs], [updateMonthlySummary, currentLogs], [renderWeightChart, currentLogs], [renderWeeklySummary, undefined], [renderTodayTab, undefined]]) {
                     try { arg !== undefined ? fn(arg) : fn(); } catch(e) { console.error(fn.name + ':', e); }
                 }
+                if (_activeModal) {
+                    const m = document.getElementById('dayModal');
+                    if (m && !m.classList.contains('hidden')) {
+                        try { window.showDayDetails(_activeModal.year, _activeModal.month, _activeModal.day); } catch(e) {}
+                    }
+                }
 
                 const list = document.getElementById('historyList');
                 const historyEntries = [
@@ -766,16 +783,30 @@
 
             const uid = currentUser.uid;
             const q = col => query(collection(db, col), where('userId', '==', uid));
-            unsubscribers.push(onSnapshot(q('diet_breaks'),    s => { dietLogs         = s.docs.map(d => ({id: d.id, type: 'diet',            ...d.data()})); refresh(); }));
-            unsubscribers.push(onSnapshot(q('workouts'),       s => { workoutLogs      = s.docs.map(d => ({id: d.id, type: 'workout_session', ...d.data()})); refresh(); }));
-            unsubscribers.push(onSnapshot(q('workout_logs'),   s => { legacyLogs       = s.docs.map(d => ({id: d.id, type: d.data().type ?? 'workout_session', ...d.data()})); refresh(); }));
-            unsubscribers.push(onSnapshot(q('sleep_logs'),     s => { sleepLogs        = s.docs.map(d => ({id: d.id, type: 'sleep',         ...d.data()})); refresh(); }));
-            unsubscribers.push(onSnapshot(q('weight_logs'),    s => { weightLogs       = s.docs.map(d => ({id: d.id, type: 'weight',        ...d.data()})); refresh(); }));
-            unsubscribers.push(onSnapshot(q('workout_checks'), s => { workoutCheckLogs = s.docs.map(d => ({id: d.id, type: d.data().type ?? 'workout_check', ...d.data()})); refresh(); }));
-            const normDoc = d => { const r = {id: d.id, ...d.data()}; if (r.date) r.date = padDate(r.date); return r; };
-            unsubscribers.push(onSnapshot(q('meal_logs'),      s => { mealLogs         = s.docs.map(normDoc); refresh(); }));
-            unsubscribers.push(onSnapshot(q('snack_logs'),     s => { snackLogs        = s.docs.map(d => ({...normDoc(d), type: 'snack'})); refresh(); }));
-            unsubscribers.push(onSnapshot(q('extra_cal_logs'), s => { extraCalLogs     = s.docs.map(d => ({...normDoc(d), type: 'extra_cal'})); refresh(); }));
+            // normDoc: normalises date from stored field or derives it from timestamp.
+            // Applied to every collection so l.date === dateStr always works without backfill.
+            const normDoc = (d, typeOverride) => {
+                const r = {id: d.id, ...d.data()};
+                if (typeOverride) r.type = typeOverride;
+                if (r.date) {
+                    r.date = padDate(r.date);
+                } else if (r.timestamp) {
+                    try {
+                        const dt = r.timestamp.toDate ? r.timestamp.toDate() : new Date(r.timestamp);
+                        r.date = `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`;
+                    } catch {}
+                }
+                return r;
+            };
+            unsubscribers.push(onSnapshot(q('diet_breaks'),    s => { dietLogs         = s.docs.map(d => normDoc(d, 'diet')); refresh(); }));
+            unsubscribers.push(onSnapshot(q('workouts'),       s => { workoutLogs      = s.docs.map(d => normDoc(d, 'workout_session')); refresh(); }));
+            unsubscribers.push(onSnapshot(q('workout_logs'),   s => { legacyLogs       = s.docs.map(d => ({...normDoc(d), type: d.data().type ?? 'workout_session'})); refresh(); }));
+            unsubscribers.push(onSnapshot(q('sleep_logs'),     s => { sleepLogs        = s.docs.map(d => normDoc(d, 'sleep')); refresh(); }));
+            unsubscribers.push(onSnapshot(q('weight_logs'),    s => { weightLogs       = s.docs.map(d => normDoc(d, 'weight')); refresh(); }));
+            unsubscribers.push(onSnapshot(q('workout_checks'), s => { workoutCheckLogs = s.docs.map(d => ({...normDoc(d), type: d.data().type ?? 'workout_check'})); refresh(); }));
+            unsubscribers.push(onSnapshot(q('meal_logs'),      s => { mealLogs         = s.docs.map(d => normDoc(d)); refresh(); }));
+            unsubscribers.push(onSnapshot(q('snack_logs'),     s => { snackLogs        = s.docs.map(d => normDoc(d, 'snack')); refresh(); }));
+            unsubscribers.push(onSnapshot(q('extra_cal_logs'), s => { extraCalLogs     = s.docs.map(d => normDoc(d, 'extra_cal')); refresh(); }));
         }
 
         const WRITE_SCHEMA = {
@@ -896,8 +927,8 @@
                 const [y, m2, d2] = ml.date.split('-').map(Number);
                 if (y !== year || m2 - 1 !== month) return;
                 const choice = ml.meal === 'After-dinner shake' ? (ml.choice ?? (ml.followed ? 'shake' : 'skip')) : null;
-                const cal  = ml.cal     ?? (choice !== null ? (DRINK_CALS[choice]     ?? 0) : (ml.followed ? (MEAL_CALS[ml.meal]     ?? 0) : 0));
-                const prot = ml.protein ?? (choice !== null ? (DRINK_PROTEINS[choice] ?? 0) : (ml.followed ? (MEAL_PROTEINS[ml.meal] ?? 0) : 0));
+                const cal  = choice !== null ? (DRINK_CALS[choice]     ?? 0) : (ml.followed ? (MEAL_CALS[ml.meal]     ?? 0) : (ml.cal     ?? 0));
+                const prot = choice !== null ? (DRINK_PROTEINS[choice] ?? 0) : (ml.followed ? (MEAL_PROTEINS[ml.meal] ?? 0) : (ml.protein ?? 0));
                 daysData[d2].calsIn    += cal;
                 daysData[d2].proteinIn += prot;
                 daysData[d2].hasLog = true;
@@ -993,9 +1024,10 @@
         };
 
         // ── Misc ───────────────────────────────────────────────────
-        window.closeDayModal = () => document.getElementById('dayModal').classList.add('hidden');
+        window.closeDayModal = () => { document.getElementById('dayModal').classList.add('hidden'); _activeModal = null; };
 
         let _dayEditState = null;
+        let _activeModal  = null;
         window.editDayRow = (type, docId, year, month, day) => {
             if (type === 'meal') {
                 const ml = currentMealLogs.find(l => l.id === docId);
@@ -1041,6 +1073,7 @@
         };
 
         window.showDayDetails = (year, month, day) => {
+            _activeModal = {year, month, day};
             const dateStr = `${year}-${String(month + 1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
             const dow     = new Date(year, month, day).getDay();
             const dowName = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][dow];
@@ -1120,7 +1153,7 @@
             const wLog = currentLogs.find(l => l.type === 'workout_session' && l.date === dateStr);
             if (wLog) {
                 const wtLabels = { lift_walk: 'Lift + Walk', walk: 'Walk', rest: 'Rest' };
-                addRow('Workout', wtLabels[wLog.workoutType] ?? wLog.workoutType, true);
+                addRow('Workout', wtLabels[wLog.workoutType] ?? wLog.workoutType, true, `undoLog('workout_checks','${wLog.id}')`);
                 if (wLog.exercises) {
                     wLog.exercises.forEach(ex => {
                         let detail;
@@ -1131,6 +1164,12 @@
                         addRow(ex.name, detail, true);
                     });
                 }
+            } else {
+                const btn = (type, label) => `<button onclick="saveWorkoutForDate('${type}',${year},${month},${day})" class="flex-1 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors">${label}</button>`;
+                rows.push(`<div class="p-3 bg-slate-50 border border-slate-100 rounded-xl">
+                    <p class="text-sm font-semibold text-slate-800 mb-2">Workout</p>
+                    <div class="flex gap-2">${btn('lift_walk','Lift + Walk')}${btn('walk','Walk')}${btn('rest','Rest')}</div>
+                </div>`);
             }
 
             // ── Calorie + protein summary ──
@@ -1233,56 +1272,6 @@
         // Render UI immediately so the app shows even before Firebase auth responds
         initUI();
 
-        async function backfillAllFields(uid) {
-            const flagKey = `awt_backfill_v2_${uid}`;
-            try { if (localStorage.getItem(flagKey)) return; } catch {}
-            const tsToDate = ts => { try { return ts?.toDate?.() ?? new Date(ts); } catch { return null; } };
-            const fmtDate  = d  => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-            for (const col of ['sleep_logs', 'weight_logs']) {
-                const snap = await getDocs(query(collection(db, col), where('userId', '==', uid)));
-                for (const d of snap.docs) {
-                    const data = d.data();
-                    if (!data.date && data.timestamp) {
-                        const ts = tsToDate(data.timestamp);
-                        if (ts) await updateDoc(d.ref, { date: fmtDate(ts) });
-                    }
-                }
-            }
-            const mealSnap = await getDocs(query(collection(db, 'meal_logs'), where('userId', '==', uid)));
-            for (const d of mealSnap.docs) {
-                const data = d.data();
-                const updates = {};
-                if (data.cal == null) {
-                    if (data.meal === 'After-dinner shake') {
-                        const choice = data.choice ?? (data.followed ? 'shake' : 'skip');
-                        updates.cal = { shake: 300, latte: 107, skip: 0 }[choice] ?? 0;
-                    } else {
-                        updates.cal = data.followed ? ({ Breakfast: 680, Lunch: 925, Dinner: 525 }[data.meal] ?? 0) : (data.cal ?? 0);
-                    }
-                }
-                if (data.protein == null) {
-                    if (data.meal === 'After-dinner shake') {
-                        const choice = data.choice ?? (data.followed ? 'shake' : 'skip');
-                        updates.protein = { shake: 36, latte: 8, skip: 0 }[choice] ?? 0;
-                    } else {
-                        updates.protein = data.followed ? ({ Breakfast: 45, Lunch: 95, Dinner: 42 }[data.meal] ?? 0) : 0;
-                    }
-                }
-                if (!data.date && data.timestamp) {
-                    const ts = tsToDate(data.timestamp);
-                    if (ts) updates.date = fmtDate(ts);
-                }
-                if (Object.keys(updates).length) await updateDoc(d.ref, updates);
-            }
-            const snackSnap = await getDocs(query(collection(db, 'snack_logs'), where('userId', '==', uid)));
-            const SNACK_P = { Carrots: 1, 'Cheese Stick': 7, 'Greek Yogurt': 11, '10 Almonds': 3, '1 Oreo': 0 };
-            for (const d of snackSnap.docs) {
-                const data = d.data();
-                if (data.protein == null) await updateDoc(d.ref, { protein: SNACK_P[data.food] ?? 0 });
-            }
-            try { localStorage.setItem(flagKey, '1'); } catch {}
-        }
-
         function updateOnlineStatus() {
             document.getElementById('offline-banner')?.classList.toggle('hidden', navigator.onLine);
         }
@@ -1292,7 +1281,7 @@
 
         const OWNER_ID = 'aldo_awt_owner';
         onAuthStateChanged(auth, u => {
-            if (u) { currentUser = { ...u, uid: OWNER_ID }; backfillAllFields(OWNER_ID); setupRealtimeLogs(); }
+            if (u) { currentUser = { ...u, uid: OWNER_ID }; setupRealtimeLogs(); }
         });
         signInAnonymously(auth);
     
