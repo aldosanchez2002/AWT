@@ -64,6 +64,7 @@ export const SNACK_OPTIONS = [
     { name: '10 Almonds',   cal: 70,  protein: 3,  fiber: 1.5 },
     { name: '1 Oreo',       cal: 53,  protein: 0,  fiber: 0   },
     { name: 'Apple',        cal: 95,  protein: 0,  fiber: 4   },
+    { name: '2% Milk',      cal: 120, protein: 8,  fiber: 0   },
 ];
 const SNACKS_BY_NAME = Object.fromEntries(SNACK_OPTIONS.map(s => [s.name, s]));
 

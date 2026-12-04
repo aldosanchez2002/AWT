@@ -100,7 +100,7 @@ test('Plan tab shows calorie targets', async ({ page }) => {
 test('Plan tab shows daily calorie, protein and fiber range', async ({ page }) => {
     await page.locator('#tab-btn-plan').click();
     const plan = page.locator('#tab-plan');
-    await expect(plan.getByText(/2,000.*2,250 cal/)).toBeVisible();
+    await expect(plan.getByText(/2,000.*2,270 cal/)).toBeVisible();
     await expect(plan.getByText(/151.*188g protein/)).toBeVisible();
     await expect(plan.getByText(/36.*44g fiber/)).toBeVisible();
 });
