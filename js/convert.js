@@ -2,7 +2,7 @@
 // option/hidden docs in meal_options) into meal_options + eat_logs. Pure: takes plain records, returns
 // what to write. Old docs are never modified; new eat_logs get ids derived from the old doc ids, so
 // running it twice writes the same docs.
-import { padDate, ymd, getLogDate, slugify, SLOT_NAMES } from './logic.js';
+import { padDate, ymd, getLogDate, slugify, SLOT_NAMES, exerciseLogId, workoutEntryId } from './logic.js';
 
 const DRINK = 'After-dinner shake';
 const PLAN_SWITCH = '2026-12-05';   // 6 oz lunches, extra beans, 1 cup broccoli start here
@@ -140,3 +140,92 @@ export function convertHistory({ uid, meals = [], snacks = [], extras = [], opti
 }
 
 const MEAL_SLOT = { Breakfast: 'Breakfast', Lunch: 'Lunch', Dinner: 'Dinner' };
+
+// ── Workouts ──
+// workout_checks held either a whole day ({ type: 'workout_session', workoutType, exercises? }) or, in an
+// older version, one doc per exercise ticked off ({ type: 'workout_check', exerciseId, done }).
+// `workouts` / `workout_logs` are the original app's sessions ({ exercises: [{ name, weight, reps } | { name, value, unit }] }).
+const WORKOUT_SEEDS = {
+    lift_walk: { key: 'lift-walk', name: 'Lift + Walk', tdee: 2850, lift: true,  note: 'The lift below, then a 2-mile walk' },
+    walk:      { key: 'cardio',    name: 'Cardio',      tdee: 2750, lift: false, note: '2-mile jog (swap for a walk if shins/knees are sore)' },
+    rest:      { key: 'rest',      name: 'Rest',        tdee: 2470, lift: false, note: 'Easy walk or full rest' },
+};
+const EXERCISE_SEEDS = [
+    { key: 'squats',         name: 'Squats',         kind: 'weight',   start: { sets: 3, reps: 12, weight: 50 }, old: ['squats'],        note: 'Add 5–10 lb when all reps feel easy' },
+    { key: 'pushups',        name: 'Pushups',        kind: 'reps',     start: { sets: 3, reps: 10 },            old: ['pushups'],       note: 'Add reps each week' },
+    { key: 'planks',         name: 'Planks',         kind: 'time',     start: { sets: 3, dur: 1 },              old: ['planks'],        note: 'Add 5–10 sec each week' },
+    { key: 'dumbbell-row',   name: 'Dumbbell row',   kind: 'weight',   start: { sets: 3, reps: 12 },            old: ['dumbbellRow'],   note: 'Weight per dumbbell. Add 5 lb when all reps feel easy' },
+    { key: 'overhead-press', name: 'Overhead press', kind: 'weight',   start: { sets: 3, reps: 12 },            old: ['overheadPress'], note: 'Weight per dumbbell. Add 5 lb when all reps feel easy' },
+    { key: 'walk',           name: 'Walk',           kind: 'distance', start: { dist: 2 },                      old: ['walk', 'running'], note: 'After lifting' },
+];
+const RETIRED_EXERCISES = [
+    { key: 'romanian-deadlift', name: 'Romanian deadlift', kind: 'weight', start: { sets: 3, reps: 12 }, old: ['romanianDeadlift'] },
+];
+
+export function convertWorkouts({ uid, checks = [], legacy = [] }) {
+    const workoutOptions = Object.values(WORKOUT_SEEDS).map(w => ({ id: `${uid}_wopt_${w.key}`, name: w.name, tdee: w.tdee, lift: w.lift, note: w.note, archived: false }));
+    const optionId = type => `${uid}_wopt_${WORKOUT_SEEDS[type].key}`;
+
+    const exercises = new Map();
+    const addExercise = (e, order, archived) => exercises.set(e.key, { id: `${uid}_ex_${e.key}`, name: e.name, kind: e.kind, order, start: e.start, note: e.note ?? '', archived });
+    EXERCISE_SEEDS.forEach((e, i) => addExercise(e, i, false));
+    const byOldId = new Map([...EXERCISE_SEEDS, ...RETIRED_EXERCISES].flatMap(e => e.old.map(o => [o.toLowerCase(), e])));
+    const byName  = new Map([...EXERCISE_SEEDS, ...RETIRED_EXERCISES].map(e => [e.name.toLowerCase(), e]));
+    // Finds (or creates, archived) the exercise an old record refers to.
+    const exerciseFor = (oldId, name, kind) => {
+        const seed = byOldId.get(String(oldId ?? '').toLowerCase()) ?? byName.get(String(name ?? '').toLowerCase());
+        const e = seed ?? { key: slugify(name || oldId || 'exercise'), name: name || oldId || 'Exercise', kind, start: {} };
+        if (!exercises.has(e.key)) addExercise(e, exercises.size, true);
+        return exercises.get(e.key);
+    };
+
+    const entries = new Map();     // date → entry
+    const logs = new Map();        // id → exercise log
+    const dateOf = r => padDate(r.date) || (r.timestamp ? ymd(getLogDate(r.timestamp)) : null);
+    const setEntry = (date, type, ts, overwrite) => {
+        if (!date || (entries.has(date) && !overwrite)) return;
+        entries.set(date, { id: workoutEntryId(uid, date), optionId: optionId(type), date, timestamp: ts ?? null });
+    };
+    const num = v => (typeof v === 'number' && isFinite(v) && v >= 0 ? v : undefined);
+    const addLog = (date, ex, values, ts) => {
+        const id = exerciseLogId(ex.id, date);
+        const clean = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, num(v)]).filter(([, v]) => v !== undefined));
+        logs.set(id, { id, exerciseId: ex.id, date, timestamp: ts ?? null, ...clean });
+    };
+
+    // Whole-day sessions win over everything else for their date.
+    for (const r of checks.filter(r => r.type === 'workout_session' && WORKOUT_SEEDS[r.workoutType])) {
+        const date = dateOf(r);
+        if (!date) continue;
+        setEntry(date, r.workoutType, r.timestamp, true);
+        for (const e of r.exercises ?? []) {
+            const kind = 'dist' in e ? 'distance' : 'dur' in e ? 'time' : 'weight' in e ? 'weight' : 'reps';
+            addLog(date, exerciseFor(e.id, e.name, kind), { sets: e.sets, reps: e.reps, weight: e.weight || undefined, dur: e.dur, dist: e.dist }, r.timestamp);
+        }
+    }
+    // Per-exercise ticks: a logged exercise with no numbers, and the day counts as a workout.
+    for (const r of checks.filter(r => r.type === 'workout_check' && r.done)) {
+        const date = dateOf(r);
+        if (!date) continue;
+        const ex = exerciseFor(r.exerciseId, r.name, 'reps');
+        if (![...logs.values()].some(l => l.date === date && l.exerciseId === ex.id)) addLog(date, ex, {}, r.timestamp);
+        const strength = ex.kind !== 'distance';
+        if (!entries.has(date) || (strength && entries.get(date).optionId === optionId('walk'))) setEntry(date, strength ? 'lift_walk' : 'walk', r.timestamp, true);
+    }
+    // Original app's sessions, only for days nothing newer covers.
+    for (const r of legacy.filter(r => Array.isArray(r.exercises) && r.type !== 'diet')) {
+        const date = dateOf(r);
+        if (!date || entries.has(date)) continue;
+        const lifted = r.exercises.some(e => 'weight' in e);
+        setEntry(date, lifted ? 'lift_walk' : 'walk', r.timestamp, false);
+        for (const e of r.exercises) {
+            if ('weight' in e) { addLog(date, exerciseFor(e.id, e.name, 'weight'), { sets: 1, reps: e.reps, weight: e.weight }, r.timestamp); continue; }
+            const unit = String(e.unit ?? '').toLowerCase();
+            const kind = unit.startsWith('mi') ? 'distance' : unit === 'min' ? 'time' : 'reps';
+            const values = kind === 'distance' ? { dist: e.value } : kind === 'time' ? { sets: 1, dur: e.value } : { sets: 1, reps: e.value };
+            addLog(date, exerciseFor(e.id, e.name, kind), values, r.timestamp);
+        }
+    }
+
+    return { workoutOptions, entries: [...entries.values()], exercises: [...exercises.values()], exerciseLogs: [...logs.values()] };
+}

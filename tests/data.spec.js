@@ -138,3 +138,107 @@ test('archiving hides an option from Today; only unused options can be deleted',
     await page.locator(`#plan-meals button[onclick="togglePlan('archived')"]`).click();
     await expect(page.locator('#plan-detail-archived')).toContainText('1 Oreo');
 });
+
+// ── Workouts ──
+const WORKOUT_HISTORY = {
+    workout_checks: {
+        w1: { type: 'workout_session', workoutType: 'lift_walk', date: '2026-12-03', userId: UID, timestamp: '2026-12-03T18:00:00',
+              exercises: [{ id: 'squats', name: 'Squats', sets: 3, reps: 12, weight: 55 }, { id: 'dumbbellRow', name: 'Dumbbell Row', sets: 3, reps: 12 }, { id: 'walk', name: 'Walk', dist: 2 }] },
+        w2: { type: 'workout_session', workoutType: 'rest', date: '2026-12-04', userId: UID, timestamp: '2026-12-04T18:00:00' },
+    },
+};
+const workoutsConverted = page => expect.poll(async () => Object.keys(await docs(page, 'workout_options')).some(id => id.endsWith('_workouts_migration_v1'))).toBe(true);
+
+test('Plan tab shows workouts with their burn and the lift exercises', async ({ page }) => {
+    await openApp(page);
+    await workoutsConverted(page);
+    await page.locator('#tab-btn-plan').click();
+    const w = page.locator('#plan-workouts');
+    await expect(w.getByText('~2,850 cal burned')).toBeVisible();
+    await expect(w.getByText('~2,750 cal burned')).toBeVisible();
+    await expect(w.getByText('~2,470 cal burned')).toBeVisible();
+    for (const n of ['Squats', 'Pushups', 'Planks', 'Dumbbell row', 'Overhead press', 'Walk']) await expect(w.getByText(n, { exact: false }).first()).toBeVisible();
+    await expect(w).toContainText('Dumbbell row · 3×12 · no weight yet');
+    await expect(w).toContainText('Squats · 3×12 @ 50 lb');
+});
+
+test('old workout days convert; the lift form prefills from the last session', async ({ page }) => {
+    await openApp(page, WORKOUT_HISTORY);
+    await workoutsConverted(page);
+    expect(Object.keys(await docs(page, 'workout_entries'))).toHaveLength(2);
+    expect(Object.keys(await docs(page, 'exercise_logs'))).toHaveLength(3);
+    await page.getByRole('button', { name: 'Lift + Walk' }).click();
+    const squats = page.locator('[id$="_ex_squats_weight"]');
+    await expect(squats).toHaveValue('55');
+    await expect(page.locator('#upnext-list')).toContainText('last: 3×12 @ 55 lb · Dec 3');
+    await expect(page.locator('[id$="_ex_dumbbell-row_weight"]')).toHaveValue('');
+});
+
+test('logging a lift stores each exercise; editing overwrites today and keeps older sessions', async ({ page }) => {
+    await openApp(page, WORKOUT_HISTORY);
+    await workoutsConverted(page);
+    await page.getByRole('button', { name: 'Lift + Walk' }).click();
+    await page.fill('[id$="_ex_squats_weight"]', '60');
+    await page.fill('[id$="_ex_dumbbell-row_weight"]', '25');
+    await page.fill('[id$="_ex_overhead-press_weight"]', '20');
+    await page.getByRole('button', { name: 'Log Workout' }).click();
+    await expect(page.locator('#completed-list')).toContainText('Lift + Walk · 6 exercises');
+    await card(page, 'Lunch').getByRole('button', { name: '✓ Chicken salad' }).click();
+    await expect(page.locator('#today-stats')).toContainText('/ 2850');
+
+    const todays = async () => Object.values(await docs(page, 'exercise_logs')).filter(l => l.date === '2026-12-05');
+    expect((await todays()).find(l => l.exerciseId.endsWith('_ex_dumbbell-row'))).toMatchObject({ sets: 3, reps: 12, weight: 25 });
+
+    await page.locator('#completed-list').getByRole('button', { name: 'Edit' }).click();
+    await expect(page.locator('[id$="_ex_squats_weight"]')).toHaveValue('60');
+    await page.fill('[id$="_ex_squats_weight"]', '65');
+    await page.fill('[id$="_ex_planks_dur"]', '');
+    await page.fill('[id$="_ex_planks_sets"]', '');
+    await page.getByRole('button', { name: 'Log Workout' }).click();
+    await expect(page.locator('#completed-list')).toContainText('Lift + Walk · 5 exercises');
+    const squats = Object.values(await docs(page, 'exercise_logs')).filter(l => l.exerciseId.endsWith('_ex_squats')).map(l => [l.date, l.weight]).sort();
+    expect(squats).toEqual([['2026-12-03', 55], ['2026-12-05', 65]]);
+
+    await page.locator('#tab-btn-plan').click();
+    await page.locator(`#plan-workouts button[onclick$="_ex_squats')"]`, { hasText: 'History (2)' }).click();
+    await expect(page.locator('#plan-workouts')).toContainText('Dec 5 · 3×12 @ 65 lb');
+    await expect(page.locator('#plan-workouts')).toContainText('Dec 3 · 3×12 @ 55 lb');
+});
+
+test('a non-lift workout sets the day’s burn; undo removes it', async ({ page }) => {
+    await openApp(page);
+    await workoutsConverted(page);
+    await page.getByRole('button', { name: 'Cardio' }).click();
+    await expect(page.locator('#completed-list')).toContainText('Cardio');
+    expect(Object.values(await docs(page, 'workout_entries'))).toHaveLength(1);
+    await page.locator('#completed-list > div', { hasText: 'Workout' }).getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(async () => Object.keys(await docs(page, 'workout_entries')).length).toBe(0);
+});
+
+test('past days show their exercises and can get a workout logged', async ({ page }) => {
+    await openApp(page, WORKOUT_HISTORY);
+    await workoutsConverted(page);
+    await page.locator('#tab-btn-progress').click();
+    await page.evaluate(() => window.showDayDetails(2026, 11, 3));
+    const modal = page.locator('#dayModalBody');
+    await expect(modal).toContainText('Lift + Walk');
+    await expect(modal).toContainText('3×12 @ 55 lb');
+    await page.evaluate(() => window.showDayDetails(2026, 11, 2));
+    await modal.getByRole('button', { name: 'Cardio' }).click();
+    await expect(modal).toContainText('Cardio');
+    expect(Object.values(await docs(page, 'workout_entries')).map(e => e.date).sort()).toEqual(['2026-12-02', '2026-12-03', '2026-12-04']);
+});
+
+test('adding an exercise puts it in the lift form', async ({ page }) => {
+    await openApp(page);
+    await workoutsConverted(page);
+    await page.locator('#tab-btn-plan').click();
+    await page.getByRole('button', { name: '+ Add exercise' }).click();
+    await page.fill('#wf_name', 'Romanian deadlift');
+    await page.selectOption('#wf_kind', 'weight');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.locator('#plan-workouts')).toContainText('Romanian deadlift');
+    await page.locator('#tab-btn-today').click();
+    await page.getByRole('button', { name: 'Lift + Walk' }).click();
+    await expect(page.locator('[id$="_ex_romanian-deadlift_weight"]')).toBeVisible();
+});

@@ -71,22 +71,6 @@ test('Plan tab shows goals', async ({ page }) => {
     await expect(plan.getByText('≥38g')).toBeVisible();
 });
 
-test('Plan tab shows workout schedule days', async ({ page }) => {
-    await page.locator('#tab-btn-plan').click();
-    const plan = page.locator('#tab-plan');
-    await expect(plan.getByText(/Lift \+ Walk/)).toBeVisible();
-    await expect(plan.getByText(/Cardio/)).toBeVisible();
-    await expect(plan.getByText(/Rest/)).toBeVisible();
-});
-
-test('Plan tab shows TDEE for each workout type', async ({ page }) => {
-    await page.locator('#tab-btn-plan').click();
-    const plan = page.locator('#tab-plan');
-    await expect(plan.getByText(/2,850 cal burned/)).toBeVisible(); // lift
-    await expect(plan.getByText(/2,750 cal burned/)).toBeVisible(); // cardio
-    await expect(plan.getByText(/2,470 cal burned/)).toBeVisible(); // rest
-});
-
 // ── Progress tab — calendar ───────────────────────────────────────────────
 test('Progress tab shows calendar with current month', async ({ page }) => {
     await page.locator('#tab-btn-progress').click();

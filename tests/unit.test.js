@@ -5,29 +5,15 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    PROTEIN_TARGET, WORKOUTS, BASE_TDEE, SLOT_NAMES,
-    dateKey, ymd, padDate, normalizeLog, calcDayTotals, tdeeFor,
+    PROTEIN_TARGET, BASE_TDEE, SLOT_NAMES,
+    dateKey, ymd, padDate, normalizeLog, calcDayTotals,
+    tdeeForDay, exerciseHistory, lastSession, prefill, exerciseText, exerciseLogId,
     meetsProteinTarget, fmtNet, average, validateWrite,
     isEligible, macrosOf, indexById, optionsForSlot, planRange, optionDocId,
 } from '../js/logic.js';
-import { convertHistory } from '../js/convert.js';
+import { convertHistory, convertWorkouts } from '../js/convert.js';
 
 const D = '2026-12-02';
-
-describe('tdeeFor', () => {
-    test('uses the logged workout type', () => {
-        assert.equal(tdeeFor({ workoutType: 'lift_walk' }), 2850);
-        assert.equal(tdeeFor({ workoutType: 'walk' }), 2750);
-        assert.equal(tdeeFor({ workoutType: 'rest' }), 2470);
-    });
-    test('no workout logged falls back to the rest baseline, not a weekday schedule', () => {
-        assert.equal(tdeeFor(undefined), BASE_TDEE);
-        assert.equal(BASE_TDEE, WORKOUTS.rest.tdee);
-    });
-    test('unknown workout type falls back to baseline', () => {
-        assert.equal(tdeeFor({ workoutType: 'yoga' }), BASE_TDEE);
-    });
-});
 
 describe('fmtNet', () => {
     test('signs', () => {
@@ -177,8 +163,12 @@ describe('validateWrite', () => {
         assert.throws(() => validateWrite('eat_logs', { optionId: 'x', slot: 'Brunch', date: D, userId: 'u' }), /unknown slot/);
         assert.throws(() => validateWrite('eat_logs', { slot: 'Snack', date: D, userId: 'u' }), /missing 'optionId'/);
     });
-    test('workout type must be known', () => {
-        assert.throws(() => validateWrite('workout_checks', { workoutType: 'yoga', date: D, userId: 'u' }), /unknown workoutType/);
+    test('exercise kind must be known', () => {
+        assert.throws(() => validateWrite('exercises', { name: 'Curl', kind: 'yoga', order: 0, archived: false, userId: 'u' }), /unknown kind/);
+    });
+    test('exercise log numbers must be non-negative', () => {
+        assert.doesNotThrow(() => validateWrite('exercise_logs', { exerciseId: 'x', date: D, userId: 'u', sets: 3, reps: 12, weight: 25 }));
+        assert.throws(() => validateWrite('exercise_logs', { exerciseId: 'x', date: D, userId: 'u', weight: -5 }), /non-negative/);
     });
     test('unknown collection passes', () => assert.doesNotThrow(() => validateWrite('unknown_col', {})));
 });
@@ -281,5 +271,119 @@ describe('convertHistory', () => {
         const c = run({ meals: [{ id: 'a', meal: 'Lunch', followed: false, notes: 'Pizza', cal: 1200, date: D }], extras: [{ id: 'x', calories: 100, date: D }] });
         for (const o of c.options) validateWrite('meal_options', { ...o, userId: 'U' });
         for (const l of c.logs) validateWrite('eat_logs', { ...l, userId: 'U' });
+    });
+});
+
+describe('workouts', () => {
+    const opts = new Map([['lift', { id: 'lift', tdee: 2850 }], ['rest', { id: 'rest', tdee: 2470 }]]);
+    const entries = [{ optionId: 'lift', date: D }, { optionId: 'rest', date: '2026-12-03' }];
+    test('burn comes from the logged workout option', () => {
+        assert.equal(tdeeForDay(D, entries, opts), 2850);
+        assert.equal(tdeeForDay('2026-12-03', entries, opts), 2470);
+    });
+    test('no workout logged → resting baseline', () => {
+        assert.equal(tdeeForDay('2026-12-09', entries, opts), BASE_TDEE);
+    });
+    test('editing an option changes the burn for every day that used it', () => {
+        assert.equal(tdeeForDay(D, entries, new Map([['lift', { tdee: 2900 }]])), 2900);
+    });
+
+    const squats = { id: 'sq', kind: 'weight', start: { sets: 3, reps: 12, weight: 50 } };
+    const row    = { id: 'row', kind: 'weight', start: { sets: 3, reps: 12 } };
+    const logs = [
+        { exerciseId: 'sq', date: '2026-12-01', sets: 3, reps: 12, weight: 50 },
+        { exerciseId: 'sq', date: '2026-12-03', sets: 3, reps: 12, weight: 55 },
+        { exerciseId: 'sq', date: '2026-12-05', sets: 3, reps: 10, weight: 60 },
+        { exerciseId: 'sq', date: '2026-12-04' },            // ticked off with no numbers
+    ];
+    test('history is newest first and keeps every session', () => {
+        assert.deepEqual(exerciseHistory('sq', logs).map(l => l.date), ['2026-12-05', '2026-12-04', '2026-12-03', '2026-12-01']);
+    });
+    test('last session skips entries with no numbers and can stop before a date', () => {
+        assert.equal(lastSession('sq', logs).weight, 60);
+        assert.equal(lastSession('sq', logs, '2026-12-05').weight, 55);
+    });
+    test('prefill uses the last session, then the starting values', () => {
+        assert.deepEqual(prefill(squats, logs, '2026-12-05'), { sets: 3, reps: 12, weight: 55 });
+        assert.deepEqual(prefill(row, logs), { sets: 3, reps: 12, weight: null });   // dumbbells: no weight until entered
+    });
+    test('exerciseText per kind', () => {
+        assert.equal(exerciseText('weight', { sets: 3, reps: 12, weight: 25 }), '3×12 @ 25 lb');
+        assert.equal(exerciseText('weight', { sets: 3, reps: 12 }), '3×12');
+        assert.equal(exerciseText('reps', { sets: 3, reps: 10 }), '3×10');
+        assert.equal(exerciseText('time', { sets: 3, dur: 1 }), '3×1 min');
+        assert.equal(exerciseText('distance', { dist: 2 }), '2 mi');
+        assert.equal(exerciseText('weight', {}), 'done');
+    });
+});
+
+describe('convertWorkouts', () => {
+    const run = input => convertWorkouts({ uid: 'U', ...input });
+    const short = id => id.split('_').pop();
+
+    test('with no history it creates the workout options and exercises', () => {
+        const r = run({});
+        assert.deepEqual(r.workoutOptions.map(o => [o.name, o.tdee, o.lift]), [['Lift + Walk', 2850, true], ['Cardio', 2750, false], ['Rest', 2470, false]]);
+        assert.deepEqual(r.exercises.filter(e => !e.archived).map(e => e.name), ['Squats', 'Pushups', 'Planks', 'Dumbbell row', 'Overhead press', 'Walk']);
+        const row = r.exercises.find(e => e.name === 'Dumbbell row');
+        assert.equal(row.kind, 'weight');
+        assert.equal(row.start.weight, undefined);
+    });
+
+    test('whole-day sessions become an entry plus one log per exercise', () => {
+        const r = run({ checks: [
+            { type: 'workout_session', workoutType: 'lift_walk', date: '2026-12-3', exercises: [
+                { id: 'squats', name: 'Squats', sets: 3, reps: 12, weight: 55 },
+                { id: 'dumbbellRow', name: 'Dumbbell Row', sets: 3, reps: 12 },
+                { id: 'planks', name: 'Planks', sets: 3, dur: 1 },
+                { id: 'walk', name: 'Walk', dist: 2 },
+            ] },
+            { type: 'workout_session', workoutType: 'rest', date: '2026-12-04' },
+        ] });
+        assert.deepEqual(r.entries.map(e => [e.date, short(e.optionId)]), [['2026-12-03', 'lift-walk'], ['2026-12-04', 'rest']]);
+        const by = Object.fromEntries(r.exerciseLogs.map(l => [l.exerciseId.split('_ex_')[1], l]));
+        assert.deepEqual([by.squats.sets, by.squats.reps, by.squats.weight], [3, 12, 55]);
+        assert.equal(by['dumbbell-row'].weight, undefined);
+        assert.equal(by.walk.dist, 2);
+        assert.equal(by.planks.dur, 1);
+        assert.equal(by.squats.id, exerciseLogId(by.squats.exerciseId, '2026-12-03'));
+    });
+
+    test('per-exercise ticks count the day as a workout', () => {
+        const r = run({ checks: [
+            { type: 'workout_check', exerciseId: 'romanianDeadlift', name: 'Romanian Deadlift', done: true, date: '2026-12-01' },
+            { type: 'workout_check', exerciseId: 'running', name: 'Walk', done: true, date: '2026-12-02' },
+            { type: 'workout_check', exerciseId: 'squats', name: 'Squats', done: false, date: '2026-12-02' },
+        ] });
+        assert.deepEqual(r.entries.map(e => [e.date, short(e.optionId)]), [['2026-12-01', 'lift-walk'], ['2026-12-02', 'cardio']]);
+        assert.ok(r.exercises.find(e => e.name === 'Romanian deadlift').archived);
+        assert.equal(exerciseText('weight', r.exerciseLogs[0]), 'done');
+    });
+
+    test('original app sessions only fill days nothing newer covers; diet breaks are ignored', () => {
+        const r = run({
+            checks: [{ type: 'workout_session', workoutType: 'rest', date: '2026-12-01' }],
+            legacy: [
+                { exercises: [{ id: 'squats', name: 'Squats', weight: 45, reps: 10 }], timestamp: '2026-11-20T18:00:00' },
+                { exercises: [{ id: 'running', name: 'Running', value: 3, unit: 'miles' }], timestamp: '2026-11-21T18:00:00' },
+                { exercises: [{ name: 'Squats', weight: 99, reps: 1 }], timestamp: '2026-12-01T18:00:00' },
+                { type: 'diet', description: 'cake', timestamp: '2026-11-22T18:00:00' },
+            ],
+        });
+        assert.deepEqual(r.entries.map(e => [e.date, short(e.optionId)]), [['2026-12-01', 'rest'], ['2026-11-20', 'lift-walk'], ['2026-11-21', 'cardio']]);
+        assert.deepEqual(r.exerciseLogs.map(l => [l.date, l.weight ?? l.dist]), [['2026-11-20', 45], ['2026-11-21', 3]]);
+    });
+
+    test('ids are stable so a re-run writes the same docs', () => {
+        const input = { checks: [{ type: 'workout_session', workoutType: 'walk', date: D }] };
+        assert.deepEqual(run(input), run(input));
+    });
+
+    test('everything it produces passes write validation', () => {
+        const r = run({ checks: [{ type: 'workout_session', workoutType: 'lift_walk', date: D, exercises: [{ id: 'squats', sets: 3, reps: 12, weight: 55 }] }] });
+        for (const o of r.workoutOptions) validateWrite('workout_options', { ...o, userId: 'U' });
+        for (const e of r.exercises) validateWrite('exercises', { ...e, userId: 'U' });
+        for (const e of r.entries) validateWrite('workout_entries', { ...e, userId: 'U' });
+        for (const l of r.exerciseLogs) validateWrite('exercise_logs', { ...l, userId: 'U' });
     });
 });

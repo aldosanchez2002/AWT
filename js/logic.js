@@ -1,10 +1,14 @@
 // Pure logic shared by the app and the unit tests. No DOM, no Firebase.
 //
 // Data model:
-//   meal_options: { id, name, cal, protein, fiber, onPlan, meals: [] = any slot | ['Breakfast', …], archived }
-//   eat_logs:     { id, optionId, slot, date: 'YYYY-MM-DD', timestamp }
-// Everything about what you ate (calories, protein, fiber, on plan) is read from the option,
-// so editing an option updates every day it was logged.
+//   meal_options:    { id, name, cal, protein, fiber, onPlan, meals: [] = any slot | ['Breakfast', …], archived }
+//   eat_logs:        { id, optionId, slot, date: 'YYYY-MM-DD', timestamp }
+//   workout_options: { id, name, tdee, lift, archived }        tdee = total calories burned on a day with this workout
+//   workout_entries: { id, optionId, date, timestamp }        one per day
+//   exercises:       { id, name, kind, order, start, archived } kind: weight | reps | time | distance
+//   exercise_logs:   { id, exerciseId, date, timestamp, sets?, reps?, weight?, dur?, dist? }
+// Food and workout days are read through their option, so editing an option updates every day it was logged.
+// Exercise logs are different: they record what you actually lifted, so each one keeps its own numbers.
 
 export const PROTEIN_TARGET = 160;
 export const FIBER_TARGET   = 38;
@@ -23,13 +27,17 @@ export const MEAL_NOTES = {
     Lunch: 'Salads have no dressing: lettuce, spinach, tomato, carrots, cucumber, beet, edamame, chickpeas, black beans (+½ cup), red onion, pumpkin seeds.',
 };
 
-export const WORKOUTS = {
-    // Resting burn ~2,060 (Mifflin-St Jeor: 230 lb, 5'11", 23, male) × 1.2 for daily movement ≈ 2,470, plus each workout.
-    lift_walk: { label: 'Lift + Walk', tdee: 2850 },
-    walk:      { label: 'Walk',        tdee: 2750 },
-    rest:      { label: 'Rest',        tdee: 2470 },
+// Calories burned on a day with no workout logged: resting burn ~2,060 (Mifflin-St Jeor: 230 lb, 5'11", 23, male) × 1.2.
+export const BASE_TDEE = 2470;
+
+// Which numbers each kind of exercise records, and their units.
+export const EXERCISE_KINDS = {
+    weight:   { label: 'Weighted',   fields: ['sets', 'reps', 'weight'] },
+    reps:     { label: 'Bodyweight', fields: ['sets', 'reps'] },
+    time:     { label: 'Timed',      fields: ['sets', 'dur'] },
+    distance: { label: 'Distance',   fields: ['dist'] },
 };
-export const BASE_TDEE = WORKOUTS.rest.tdee;
+export const FIELD_UNITS = { sets: 'sets', reps: 'reps', weight: 'lb', dur: 'min', dist: 'mi' };
 
 // ── Dates ──
 const pad2 = n => String(n).padStart(2, '0');
@@ -106,7 +114,37 @@ export function planRange(options = []) {
     return r;
 }
 
-export const tdeeFor = workoutLog => WORKOUTS[workoutLog?.workoutType]?.tdee ?? BASE_TDEE;
+// ── Workouts ──
+export const workoutFor = (date, entries = []) => entries.find(e => e.date === date);
+export const tdeeForDay = (date, entries = [], workoutOptionsById = new Map()) =>
+    workoutOptionsById.get(workoutFor(date, entries)?.optionId)?.tdee ?? BASE_TDEE;
+
+// One log per exercise per day, so re-saving a day's lift overwrites instead of duplicating.
+export const exerciseLogId = (exerciseId, date) => `${exerciseId}_${date}`;
+export const workoutEntryId = (uid, date) => `${uid}_${date}_workout`;
+
+const newestFirst = (a, b) => b.date.localeCompare(a.date) || getMillis(b.timestamp) - getMillis(a.timestamp);
+export const exerciseHistory = (exerciseId, logs = []) => logs.filter(l => l.exerciseId === exerciseId).sort(newestFirst);
+// Most recent numbers for an exercise, optionally only from sessions before a date.
+export const lastSession = (exerciseId, logs = [], beforeDate = null) =>
+    exerciseHistory(exerciseId, logs).find(l => hasNumbers(l) && (!beforeDate || l.date < beforeDate));
+const hasNumbers = l => ['sets', 'reps', 'weight', 'dur', 'dist'].some(f => typeof l[f] === 'number');
+
+// Values to prefill: the last session's numbers, falling back to the exercise's starting values.
+export const prefill = (exercise, logs = [], beforeDate = null) => {
+    const last = lastSession(exercise.id, logs, beforeDate);
+    return Object.fromEntries(EXERCISE_KINDS[exercise.kind].fields.map(f => [f, last?.[f] ?? exercise.start?.[f] ?? null]));
+};
+
+export function exerciseText(kind, v = {}) {
+    if (!hasNumbers(v)) return 'done';
+    const n = x => x ?? '?';
+    if (kind === 'weight')   return `${n(v.sets)}×${n(v.reps)}${v.weight != null ? ` @ ${v.weight} lb` : ''}`;
+    if (kind === 'reps')     return `${n(v.sets)}×${n(v.reps)}`;
+    if (kind === 'time')     return `${n(v.sets)}×${n(v.dur)} min`;
+    if (kind === 'distance') return `${n(v.dist)} mi`;
+    return '';
+}
 
 export const meetsProteinTarget = p => p >= PROTEIN_TARGET;
 export const fmtNet  = net => (net > 0 ? '+' : '') + net;
@@ -116,7 +154,10 @@ export const average = xs => xs.length ? Math.round(xs.reduce((a, b) => a + b, 0
 export const WRITE_SCHEMA = {
     sleep_logs:     { hours: 'number', date: 'string', userId: 'string' },
     weight_logs:    { weight: 'number', date: 'string', userId: 'string' },
-    workout_checks: { workoutType: 'string', date: 'string', userId: 'string' },
+    workout_options: { name: 'string', tdee: 'number', lift: 'boolean', archived: 'boolean', userId: 'string' },
+    workout_entries: { optionId: 'string', date: 'string', userId: 'string' },
+    exercises:       { name: 'string', kind: 'string', order: 'number', archived: 'boolean', userId: 'string' },
+    exercise_logs:   { exerciseId: 'string', date: 'string', userId: 'string' },
     meal_options:   { name: 'string', cal: 'number', protein: 'number', fiber: 'number', onPlan: 'boolean', meals: 'array', archived: 'boolean', userId: 'string' },
     eat_logs:       { optionId: 'string', slot: 'string', date: 'string', userId: 'string' },
 };
@@ -129,7 +170,13 @@ export function validateWrite(colName, data) {
         if (type === 'array' ? !Array.isArray(v) : typeof v !== type) throw new Error(`${colName}: '${field}' must be ${type}`);
         if (type === 'number' && (!isFinite(v) || v < 0)) throw new Error(`${colName}: '${field}' must be a non-negative number`);
     }
-    if (colName === 'workout_checks' && !WORKOUTS[data.workoutType]) throw new Error(`workout_checks: unknown workoutType '${data.workoutType}'`);
+    if (colName === 'exercises' && !EXERCISE_KINDS[data.kind]) throw new Error(`exercises: unknown kind '${data.kind}'`);
+    if (colName === 'exercise_logs') {
+        for (const f of Object.keys(FIELD_UNITS)) {
+            if (data[f] != null && (typeof data[f] !== 'number' || !isFinite(data[f]) || data[f] < 0)) throw new Error(`exercise_logs: '${f}' must be a non-negative number`);
+        }
+    }
+    if ((colName === 'workout_options' || colName === 'exercises') && !data.name.trim()) throw new Error(`${colName}: name is empty`);
     if (colName === 'eat_logs' && !SLOT_NAMES.includes(data.slot)) throw new Error(`eat_logs: unknown slot '${data.slot}'`);
     if (colName === 'meal_options' && !data.meals.every(m => SLOT_NAMES.includes(m))) throw new Error(`meal_options: unknown meal in ${JSON.stringify(data.meals)}`);
     if (colName === 'meal_options' && !data.name.trim()) throw new Error('meal_options: name is empty');

@@ -2,12 +2,14 @@
         import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, collection, addDoc, doc, setDoc, onSnapshot, serverTimestamp, query, where, deleteDoc, writeBatch, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
         import {
-            PROTEIN_TARGET, FIBER_TARGET, WORKOUTS, SLOTS, SLOT_NAMES, MEAL_SLOTS, MEAL_NOTES,
+            PROTEIN_TARGET, FIBER_TARGET, SLOTS, SLOT_NAMES, MEAL_SLOTS, MEAL_NOTES,
             dateKey, ymd, todayStr, parseDateKey, getLogDate, getMillis, normalizeLog,
-            calcDayTotals as calcTotals, tdeeFor, fmtNet, average, validateWrite,
-            macrosOf, indexById, optionDocId, optionsForSlot, planRange,
+            calcDayTotals as calcTotals, fmtNet, average, validateWrite,
+            macrosOf, indexById, optionDocId, optionsForSlot, planRange, slugify,
+            EXERCISE_KINDS, FIELD_UNITS, workoutFor, tdeeForDay, exerciseHistory, lastSession, prefill, exerciseText,
+            exerciseLogId, workoutEntryId,
         } from './logic.js';
-        import { convertHistory } from './convert.js';
+        import { convertHistory, convertWorkouts } from './convert.js';
 
         const userFirebaseConfig = {
             apiKey: "AIzaSyD2tz4O41nHGlWii8tJJk9mDnwlWz7s4WI",
@@ -23,37 +25,32 @@
         const db = getFirestore(app);
         let currentUser = null;
 
-        const LIFT_PLAN = [
-            { id: 'squats',        name: 'Squats',        sets: 3, reps: 12, weight: 50,   wUnit: 'lb'  },
-            { id: 'pushups',       name: 'Pushups',        sets: 3, reps: 10 },
-            { id: 'planks',        name: 'Planks',         sets: 3, dur: 1,  dUnit: 'min'  },
-            { id: 'dumbbellRow',   name: 'Dumbbell Row',   sets: 3, reps: 12 },
-            { id: 'overheadPress', name: 'Overhead Press', sets: 3, reps: 12 },
-            { id: 'walk',          name: 'Walk',           dist: 2, dUnit: 'mi' },
-        ];
-
-        let liftFormOpen   = false;
-        let liftFormValues = {};
+        let liftForm       = null;        // { optionId } while the lift form is open (today only)
+        let liftFormValues = {};          // typed values, keyed `${exerciseId}_${field}`
 
         let currentCalendarDate = new Date();
-        let currentLogs    = [];          // sleep, weight, workouts, diet breaks
+        let currentLogs    = [];          // sleep, weight, diet breaks
+        let workoutOptions = [], workoutOptionsById = new Map();
+        let workoutEntries = [];          // one per day: { optionId, date }
+        let exercises = [], exercisesById = new Map();
+        let exerciseLogs = [];            // what was actually lifted, per exercise per day
+        let workoutForm = null;           // Plan tab: { type: 'workout' | 'exercise', editId? }
         let currentOptions = [];          // meal_options, including archived ones
         let optionsById    = new Map();
         let currentEats    = [];          // eat_logs: { optionId, slot, date, timestamp }
         let optionForm     = null;        // { mode: 'log' | 'plan' | 'modal', slot?, editId?, onPlan? } — one at a time
         const openPlanSections = new Set();
         const dbOp = async (fn) => { try { await fn(); return true; } catch(e) { showToast('DB Error: ' + e.message); return false; } };
-        const findWorkout   = dateStr => currentLogs.find(l => l.type === 'workout_session' && l.date === dateStr);
-        const getActualTDEE = dateStr => tdeeFor(findWorkout(dateStr));
+        const findWorkout   = dateStr => workoutFor(dateStr, workoutEntries);
+        const getActualTDEE = dateStr => tdeeForDay(dateStr, workoutEntries, workoutOptionsById);
+        const activeExercises = () => exercises.filter(e => !e.archived).sort((a, b) => a.order - b.order);
+        const shortDate = d => parseDateKey(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
         const calcDayTotals = dateStr => calcTotals(dateStr, currentEats, optionsById);
         const progressBar = (value, max, colorClass) =>
             `<div class="w-full bg-slate-100 rounded-full h-2"><div class="${colorClass} h-2 rounded-full transition-all" style="width:${Math.min(100, Math.round(value / max * 100))}%"></div></div>`;
 
-        const escapeHtml = (str) => {
-            const div = document.createElement('div');
-            div.textContent = str ?? '';
-            return div.innerHTML;
-        };
+        // Safe for element content and for attribute values (quotes escaped too).
+        const escapeHtml = (str) => String(str ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
         // ── Plan section toggle ────────────────────────────────────
         window.togglePlan = id => {
@@ -75,7 +72,7 @@
         };
 
         // ── Today Tab ─────────────────────────────────────────────
-        const workoutLabel = w => WORKOUTS[w.workoutType]?.label ?? escapeHtml(w.workoutType);
+        const workoutLabel = entry => escapeHtml(workoutOptionsById.get(entry.optionId)?.name ?? 'Workout');
         const macroText = m => [`${m.cal} cal`, m.protein ? `${m.protein}g protein` : '', m.fiber ? `${m.fiber}g fiber` : ''].filter(Boolean).join(' · ');
         const optionName = id => optionsById.get(id)?.name ?? 'Deleted option';
         const btnBase = 'px-2.5 py-1.5 rounded-lg border-2 text-xs font-semibold transition-colors whitespace-nowrap';
@@ -206,10 +203,10 @@
                 checkDate.setDate(checkDate.getDate() - 1);
             }
             // Workouts
-            const wLogs = currentLogs.filter(l => l.type === 'workout_session' && weekDates.has(l.date));
-            const liftDays = wLogs.filter(w => w.workoutType === 'lift_walk').length;
-            const walkDays = wLogs.filter(w => w.workoutType === 'walk').length;
-            const restDays = wLogs.filter(w => w.workoutType === 'rest').length;
+            const wLogs = workoutEntries.filter(e => weekDates.has(e.date));
+            const wCounts = new Map();
+            wLogs.forEach(e => { const n = workoutOptionsById.get(e.optionId)?.name ?? 'Workout'; wCounts.set(n, (wCounts.get(n) ?? 0) + 1); });
+            const wSummary = [...wCounts].map(([n, c]) => `${c}× ${escapeHtml(n)}`).join(' · ');
             // Sleep
             const sleepLogs = currentLogs.filter(l => l.type === 'sleep' && weekDates.has(l.date));
             const avgSleep = sleepLogs.length ? (sleepLogs.reduce((s,l)=>s+l.hours,0)/sleepLogs.length).toFixed(1) : null;
@@ -238,37 +235,43 @@
                         ${tile('Avg protein', avgProtein ? `${avgProtein}g` : '—', avgProtein ? `${dailyProteins.length} days tracked` : 'nothing logged')}
                         ${tile('Avg fiber', avgFiber != null ? `${avgFiber}g` : '—', avgFiber != null ? `target ${FIBER_TARGET}g` : 'nothing logged', avgFiber >= FIBER_TARGET ? 'text-emerald-600' : null)}
                         ${tile('Protein streak', proteinStreak ? `${proteinStreak}d` : '—', proteinStreak ? `≥${PROTEIN_TARGET}g days in a row` : 'no streak yet', streakColor)}
-                        ${tile('Workouts', wLogs.length ? `${liftDays}L · ${walkDays}W · ${restDays}R` : '—', wLogs.length ? 'lift · walk · rest' : 'nothing logged')}
+                        ${tile('Workouts', wLogs.length ? `${wLogs.length} day${wLogs.length === 1 ? '' : 's'}` : '—', wLogs.length ? wSummary : 'nothing logged')}
                         ${tile('Avg sleep', avgSleep ? `${avgSleep} hrs` : '—', avgSleep ? `${sleepLogs.length} nights` : 'nothing logged')}
                     </div>
                 </section>`;
         }
 
+        // Today's lift: every active exercise, prefilled from what you did last time.
         function renderLiftForm() {
-            const inp = (id, field, val, step) =>
-                `<input type="number" id="lf_${id}_${field}" value="${liftFormValues[`${id}_${field}`] ?? val}" min="0" step="${step ?? 1}" oninput="liftFormValues['${id}_${field}']=this.value" class="w-11 text-xs text-center border border-slate-200 rounded-md px-1 py-1 focus:outline-none focus:ring-1 focus:ring-emerald-400">`;
-            const rows = LIFT_PLAN.map(ex => {
-                let detail;
-                if ('dist' in ex)
-                    detail = `${inp(ex.id,'dist',ex.dist,'0.5')} <span class="text-xs text-slate-400">${ex.dUnit}</span>`;
-                else if ('dur' in ex)
-                    detail = `${inp(ex.id,'sets',ex.sets)} <span class="text-xs text-slate-400">sets ×</span> ${inp(ex.id,'dur',ex.dur,'0.5')} <span class="text-xs text-slate-400">${ex.dUnit}</span>`;
-                else if ('weight' in ex)
-                    detail = `${inp(ex.id,'sets',ex.sets)} <span class="text-xs text-slate-400">×</span> ${inp(ex.id,'reps',ex.reps)} <span class="text-xs text-slate-400">@ </span>${inp(ex.id,'weight',ex.weight)} <span class="text-xs text-slate-400">${ex.wUnit}</span>`;
-                else
-                    detail = `${inp(ex.id,'sets',ex.sets)} <span class="text-xs text-slate-400">sets ×</span> ${inp(ex.id,'reps',ex.reps)} <span class="text-xs text-slate-400">reps</span>`;
-                return `<div class="flex items-center gap-1.5">
-                    <span class="text-xs font-medium text-slate-700 w-28 shrink-0">${ex.name}</span>
-                    ${detail}
+            const today = todayStr();
+            const inp = (ex, field, val) => {
+                const key = `${ex.id}_${field}`;
+                return `<input type="number" id="lf_${key}" value="${liftFormValues[key] ?? val ?? ''}" min="0" step="${field === 'dur' || field === 'dist' || field === 'weight' ? '0.5' : '1'}"
+                    placeholder="${field === 'weight' ? 'lb' : ''}" oninput="liftFormValues['${key}']=this.value"
+                    class="${field === 'weight' ? 'w-14' : 'w-11'} text-xs text-center border border-slate-200 rounded-md px-1 py-1 focus:outline-none focus:ring-1 focus:ring-emerald-400">`;
+            };
+            const sep = { sets: '', reps: '×', weight: '@', dur: '×', dist: '' };
+            const rows = activeExercises().map(ex => {
+                const vals = prefill(ex, exerciseLogs, today);
+                const fields = EXERCISE_KINDS[ex.kind].fields;
+                const detail = fields.map(f => `${sep[f] ? `<span class="text-xs text-slate-400">${sep[f]}</span>` : ''}${inp(ex, f, vals[f])}${f === 'sets' && fields.length > 1 ? '' : ['weight', 'dur', 'dist'].includes(f) ? `<span class="text-xs text-slate-400">${FIELD_UNITS[f]}</span>` : ''}`).join(' ');
+                const last = lastSession(ex.id, exerciseLogs, today);
+                return `<div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-xs font-medium text-slate-700 w-28 shrink-0">${escapeHtml(ex.name)}</span>
+                        ${detail}
+                    </div>
+                    <p class="text-[10px] text-slate-400 ml-[7.4rem]">${last ? `last: ${exerciseText(ex.kind, last)} · ${shortDate(last.date)}` : 'first time'}</p>
                 </div>`;
             }).join('');
             return `<div class="p-3 bg-white border border-slate-200 shadow-sm rounded-xl">
                 <div class="flex items-center justify-between mb-3">
-                    <p class="text-sm font-semibold text-slate-800">Today's Lift</p>
+                    <p class="text-sm font-semibold text-slate-800">Today's ${escapeHtml(workoutOptionsById.get(liftForm.optionId)?.name ?? 'Lift')}</p>
                     <button onclick="closeLiftForm()" class="text-xs text-slate-400 hover:text-slate-600 transition-colors">Cancel</button>
                 </div>
-                <div class="space-y-2.5 mb-3">${rows}</div>
-                <button onclick="saveLiftWorkout()" class="w-full py-2 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold rounded-lg transition-colors">Log Workout</button>
+                <div class="space-y-2 mb-3">${rows}</div>
+                <p class="text-[10px] text-slate-400 mb-2">Leave an exercise blank to skip it.</p>
+                <button onclick="saveLift()" class="w-full py-2 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold rounded-lg transition-colors">Log Workout</button>
             </div>`;
         }
 
@@ -358,25 +361,22 @@
                     </div>`);
             }
 
-            // ── Workout — 3-option daily picker ──
-            const workoutLog = findWorkout(dateStr);
-            if (workoutLog && !liftFormOpen) {
-                const isLift = workoutLog.workoutType === 'lift_walk';
-                const action = isLift ? `editLiftLog('${workoutLog.id}')` : `undoLog('workout_checks','${workoutLog.id}')`;
-                done.push(completedItem('Workout', workoutLabel(workoutLog), true, action, isLift ? 'Edit' : 'Undo'));
-            } else if (liftFormOpen) {
-                const card = renderLiftForm();
-                if (hour >= 17) active.push(card);
-                else future.push(card);
+            // ── Workout — one per day, picked from workout options ──
+            const workoutEntry = findWorkout(dateStr);
+            if (liftForm) {
+                (hour >= 17 ? active : future).push(renderLiftForm());
+            } else if (workoutEntry) {
+                const isLift = workoutOptionsById.get(workoutEntry.optionId)?.lift;
+                const lifted = exerciseLogs.filter(l => l.date === dateStr).length;
+                done.push(completedItem('Workout', `${workoutLabel(workoutEntry)}${isLift && lifted ? ` · ${lifted} exercises` : ''}`, true,
+                    isLift ? `editLift()` : `undoWorkout('${dateStr}')`, isLift ? 'Edit' : 'Undo'));
             } else {
-                const btn = (onclick, label) => `<button onclick="${onclick}" class="flex-1 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors">${label}</button>`;
-                const btns = [btn("openLiftForm()",'Lift + Walk'), btn("saveWorkoutType('walk')",'Walk'), btn("saveWorkoutType('rest')",'Rest')].join('');
-                const card = `<div class="p-3 bg-white border border-slate-200 shadow-sm rounded-xl">
+                const btns = workoutOptions.filter(o => !o.archived).map(o =>
+                    `<button onclick="${o.lift ? `openLiftForm('${o.id}')` : `logWorkout('${o.id}')`}" class="flex-1 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors">${escapeHtml(o.name)}</button>`).join('');
+                (hour >= 17 ? active : future).push(`<div class="p-3 bg-white border border-slate-200 shadow-sm rounded-xl">
                     <p class="text-sm font-semibold text-slate-800 mb-2">Workout</p>
-                    <div class="flex gap-2">${btns}</div>
-                </div>`;
-                if (hour >= 17) active.push(card);
-                else future.push(card);
+                    <div class="flex gap-2">${btns || '<p class="text-xs text-slate-400">No workout options yet.</p>'}</div>
+                </div>`);
             }
 
             // Build Up Next: active items then "Later today" divider + future previews
@@ -494,6 +494,120 @@
             if (goal && currentOptions.length) goal.textContent = fmtRange(r.cal, '');
         }
 
+        // ── Plan tab: workouts ──
+        const openHistory = new Set();
+        window.toggleHistory = id => { openHistory.has(id) ? openHistory.delete(id) : openHistory.add(id); renderPlanWorkouts(); };
+
+        function workoutFormHtml() {
+            const f = workoutForm;
+            const isEx = f.type === 'exercise';
+            const o = f.editId ? (isEx ? exercisesById : workoutOptionsById).get(f.editId) : null;
+            const field = (id, label, type, value, attrs = '') =>
+                `<label class="block"><span class="text-[11px] text-slate-500">${label}</span>
+                    <input id="${id}" type="${type}" value="${value ?? ''}" ${attrs} class="w-full p-1.5 border border-slate-300 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"></label>`;
+            const kindSelect = `<label class="block"><span class="text-[11px] text-slate-500">Tracks</span>
+                <select id="wf_kind" class="w-full p-1.5 border border-slate-300 rounded-lg bg-white text-sm">${Object.entries(EXERCISE_KINDS).map(([k, v]) =>
+                    `<option value="${k}" ${(o?.kind ?? 'weight') === k ? 'selected' : ''}>${v.label} (${v.fields.map(x => FIELD_UNITS[x]).join(', ')})</option>`).join('')}</select></label>`;
+            return `<div class="p-3 bg-indigo-50 border border-indigo-200 rounded-xl space-y-2">
+                <p class="text-xs font-bold text-indigo-700 uppercase tracking-wide">${o ? `Edit ${escapeHtml(o.name)}` : isEx ? 'New exercise' : 'New workout'}</p>
+                ${field('wf_name', 'Name', 'text', escapeHtml(o?.name ?? ''))}
+                ${isEx ? kindSelect : field('wf_tdee', 'Calories burned that day', 'number', o?.tdee, 'min="0"')}
+                ${field('wf_note', 'Note', 'text', escapeHtml(o?.note ?? ''), 'placeholder="optional"')}
+                ${isEx ? '' : `<label class="flex items-center gap-2 text-xs text-slate-600"><input id="wf_lift" type="checkbox" ${o?.lift ? 'checked' : ''}> Includes the lift (opens the exercise form)</label>`}
+                ${o && !isEx ? `<p class="text-[11px] text-slate-400">Changes apply to every day you logged it.</p>` : ''}
+                <div class="flex gap-2 pt-1">
+                    <button onclick="submitWorkoutForm()" class="flex-1 py-1.5 bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-semibold rounded-lg">Save</button>
+                    <button onclick="closeWorkoutForm()" class="flex-1 py-1.5 border border-slate-200 text-slate-500 text-xs rounded-lg hover:bg-slate-100">Cancel</button>
+                </div>
+            </div>`;
+        }
+
+        function renderPlanWorkouts() {
+            const el = document.getElementById('plan-workouts');
+            if (!el) return;
+            const btn = (onclick, label, hover = 'hover:text-indigo-600') => `<button onclick="${onclick}" class="text-[11px] text-slate-400 ${hover} transition-colors">${label}</button>`;
+            const formFor = (type, id) => workoutForm?.type === type && workoutForm.editId === id ? `<div class="mt-2">${workoutFormHtml()}</div>` : '';
+            const addBtn = (type, label) => workoutForm?.type === type && !workoutForm.editId ? workoutFormHtml()
+                : `<button onclick="openWorkoutForm('${type}')" class="w-full py-2 border-2 border-dashed border-slate-200 rounded-xl text-xs font-semibold text-slate-500 hover:text-indigo-600 hover:border-indigo-300">${label}</button>`;
+
+            const exerciseRow = ex => {
+                const now = prefill(ex, exerciseLogs);
+                const history = exerciseHistory(ex.id, exerciseLogs);
+                const historyHtml = openHistory.has(ex.id)
+                    ? `<div class="mt-1 ml-2 pl-2 border-l border-slate-200 space-y-0.5">${history.length
+                        ? history.map(l => `<p class="text-[11px] text-slate-500">${shortDate(l.date)} · ${exerciseText(ex.kind, l)}</p>`).join('')
+                        : '<p class="text-[11px] text-slate-400">Nothing logged yet.</p>'}</div>` : '';
+                return `<div>
+                    <div class="flex items-start justify-between gap-3">
+                        <div class="min-w-0">
+                            <p class="text-xs text-slate-700">${escapeHtml(ex.name)} <span class="text-slate-500">· ${exerciseText(ex.kind, now) === 'done' ? 'not set yet' : exerciseText(ex.kind, now)}${ex.kind === 'weight' && now.weight == null ? ' · no weight yet' : ''}</span></p>
+                            ${ex.note ? `<p class="text-[11px] text-slate-400">${escapeHtml(ex.note)}</p>` : ''}
+                        </div>
+                        <div class="flex gap-2 shrink-0 pt-0.5">
+                            ${btn(`toggleHistory('${ex.id}')`, `History (${history.length})`)}
+                            ${btn(`openWorkoutForm('exercise','${ex.id}')`, 'Edit')}
+                            ${btn(`archiveWorkoutThing('exercises','${ex.id}',true)`, 'Archive', 'hover:text-rose-500')}
+                        </div>
+                    </div>${historyHtml}${formFor('exercise', ex.id)}
+                </div>`;
+            };
+
+            const cards = workoutOptions.filter(o => !o.archived).sort((a, b) => b.tdee - a.tdee).map(o => `
+                <div class="${o.lift ? 'bg-indigo-50 border-indigo-100' : 'bg-slate-50 border-slate-100'} border rounded-lg p-3">
+                    <div class="flex justify-between items-baseline gap-2">
+                        <p class="text-xs font-bold ${o.lift ? 'text-indigo-700' : 'text-slate-600'} uppercase tracking-wider">${escapeHtml(o.name)}</p>
+                        <div class="flex items-baseline gap-2 shrink-0">
+                            <span class="text-xs font-semibold ${o.lift ? 'text-indigo-500' : 'text-slate-500'}">~${o.tdee.toLocaleString('en-US')} cal burned</span>
+                            ${btn(`openWorkoutForm('workout','${o.id}')`, 'Edit')}
+                            ${btn(`archiveWorkoutThing('workout_options','${o.id}',true)`, 'Archive', 'hover:text-rose-500')}
+                        </div>
+                    </div>
+                    ${o.note ? `<p class="text-xs text-slate-600 mt-1">${escapeHtml(o.note)}</p>` : ''}
+                    ${formFor('workout', o.id)}
+                    ${o.lift ? `<div class="mt-2 space-y-2">${activeExercises().map(exerciseRow).join('')}${addBtn('exercise', '+ Add exercise')}</div>` : ''}
+                </div>`).join('');
+
+            const archived = [...workoutOptions.filter(o => o.archived).map(o => ['workout_options', o]), ...exercises.filter(e => e.archived).map(e => ['exercises', e])];
+            const archivedHtml = archived.length ? `<p class="text-[11px] text-slate-400">Archived: ${archived.map(([col, x]) =>
+                `${escapeHtml(x.name)} ${btn(`archiveWorkoutThing('${col}','${x.id}',false)`, '(restore)', 'hover:text-emerald-600')}`).join(', ')}</p>` : '';
+
+            preserveInputs(el, () => { el.innerHTML = cards + addBtn('workout', '+ Add workout') + archivedHtml; });
+        }
+
+        const rerenderWorkouts = () => { renderPlanWorkouts(); renderTodayTab(); };
+        window.openWorkoutForm  = (type, editId) => { workoutForm = { type, editId }; rerenderWorkouts(); };
+        window.closeWorkoutForm = () => { workoutForm = null; rerenderWorkouts(); };
+        window.archiveWorkoutThing = (col, id, archived) => currentUser && dbOp(() => setDoc(doc(db, col, id), { archived }, { merge: true }));
+
+        window.submitWorkoutForm = async () => {
+            const f = workoutForm;
+            if (!f || !currentUser) return;
+            const val  = id => document.getElementById(id)?.value.trim() ?? '';
+            const name = val('wf_name');
+            if (!name) return showToast('Give it a name.');
+            const isEx = f.type === 'exercise';
+            const col  = isEx ? 'exercises' : 'workout_options';
+            const list = isEx ? exercises : workoutOptions;
+            if (list.some(x => x.name.toLowerCase() === name.toLowerCase() && x.id !== f.editId)) return showToast(`"${name}" already exists`);
+            const existing = f.editId ? list.find(x => x.id === f.editId) : null;
+            let data;
+            if (isEx) {
+                data = { name, kind: val('wf_kind') || 'weight', note: val('wf_note'), order: existing?.order ?? Math.max(-1, ...exercises.map(e => e.order)) + 1, start: existing?.start ?? {}, archived: existing?.archived ?? false };
+            } else {
+                const tdee = parseFloat(val('wf_tdee'));
+                if (!isFinite(tdee) || tdee <= 0) return showToast('Enter the calories burned that day.');
+                data = { name, tdee, note: val('wf_note'), lift: !!document.getElementById('wf_lift')?.checked, archived: existing?.archived ?? false };
+            }
+            data = { ...data, userId: currentUser.uid, timestamp: serverTimestamp() };
+            let id = f.editId ?? `${currentUser.uid}_${isEx ? 'ex' : 'wopt'}_${slugify(name)}`;
+            if (!f.editId && list.some(x => x.id === id)) id += `-${Date.now().toString(36)}`;
+            const ok = await dbOp(async () => { validateWrite(col, data); await setDoc(doc(db, col, id), data); });
+            if (!ok) return;
+            workoutForm = null;
+            showToast(`${f.editId ? 'Updated' : 'Added'} ${name}`);
+            rerenderWorkouts();
+        };
+
         // ── App init ───────────────────────────────────────────────
         function initUI() {
             renderCalendar([]);
@@ -501,6 +615,7 @@
             renderWeightChart([]);
             renderTodayTab();
             renderPlanTab();
+            renderPlanWorkouts();
             setInterval(() => renderTodayTab(), 60000);
         }
 
@@ -509,59 +624,64 @@
             catch(e) { showToast('DB Error: ' + e.message); }
         };
 
-        // Prefills the form from the saved workout; saving overwrites the same doc, so Cancel keeps the original.
-        window.editLiftLog = (docId) => {
-            const exercises = currentLogs.find(l => l.id === docId)?.exercises || [];
+        // ── Workouts ──
+        window.openLiftForm  = optionId => { liftForm = { optionId }; liftFormValues = {}; renderTodayTab(); };
+        window.closeLiftForm = () => { liftForm = null; liftFormValues = {}; renderTodayTab(); };
+        // Reopens today's lift with what was saved; saving again overwrites today's logs, Cancel keeps them.
+        window.editLift = () => {
+            const date = todayStr();
             liftFormValues = {};
-            exercises.forEach(ex => {
-                if ('dist'   in ex) { liftFormValues[`${ex.id}_dist`]   = ex.dist; }
-                else if ('dur' in ex) { liftFormValues[`${ex.id}_sets`] = ex.sets; liftFormValues[`${ex.id}_dur`]  = ex.dur; }
-                else if ('weight' in ex) { liftFormValues[`${ex.id}_sets`] = ex.sets; liftFormValues[`${ex.id}_reps`] = ex.reps; liftFormValues[`${ex.id}_weight`] = ex.weight; }
-                else { liftFormValues[`${ex.id}_sets`] = ex.sets; liftFormValues[`${ex.id}_reps`] = ex.reps; }
-            });
-            liftFormOpen = true;
+            for (const l of exerciseLogs.filter(l => l.date === date)) {
+                for (const f of Object.keys(FIELD_UNITS)) if (l[f] != null) liftFormValues[`${l.exerciseId}_${f}`] = l[f];
+            }
+            liftForm = { optionId: findWorkout(date)?.optionId };
             renderTodayTab();
         };
 
-        window.openLiftForm  = () => { liftFormOpen = true;  renderTodayTab(); };
-        window.closeLiftForm = () => { liftFormOpen = false; liftFormValues = {}; renderTodayTab(); };
+        window.saveLift = async () => {
+            if (!currentUser || !liftForm) return;
+            const date = todayStr();
+            const read = (ex, f) => { const v = parseFloat(document.getElementById(`lf_${ex.id}_${f}`)?.value); return isFinite(v) && v >= 0 ? v : null; };
+            const batch = writeBatch(db);
+            const ok = await dbOp(async () => {
+                const entry = { optionId: liftForm.optionId, date, userId: currentUser.uid, timestamp: serverTimestamp() };
+                validateWrite('workout_entries', entry);
+                batch.set(doc(db, 'workout_entries', workoutEntryId(currentUser.uid, date)), entry);
+                for (const ex of activeExercises()) {
+                    const values = Object.fromEntries(EXERCISE_KINDS[ex.kind].fields.map(f => [f, read(ex, f)]).filter(([, v]) => v != null));
+                    const ref = doc(db, 'exercise_logs', exerciseLogId(ex.id, date));
+                    if (!Object.keys(values).length) { batch.delete(ref); continue; }
+                    const log = { exerciseId: ex.id, date, ...values, userId: currentUser.uid, timestamp: serverTimestamp() };
+                    validateWrite('exercise_logs', log);
+                    batch.set(ref, log);
+                }
+                await batch.commit();
+            });
+            if (!ok) return;
+            liftForm = null; liftFormValues = {};
+            showToast(`${workoutOptionsById.get(findWorkout(date)?.optionId)?.name ?? 'Workout'} logged`);
+            renderTodayTab();
+        };
 
-        window.saveLiftWorkout = async () => {
+        async function logWorkout(optionId, date) {
             if (!currentUser) return;
-            const dateStr = todayStr();
-            const docId   = `${currentUser.uid}_${dateStr}_workout_session`;
-            const v = (id, field, def) => {
-                const el = document.getElementById(`lf_${id}_${field}`);
-                return el ? (parseFloat(el.value) || 0) : def;
-            };
-            const exercises = LIFT_PLAN.map(ex => {
-                const e = { id: ex.id, name: ex.name };
-                if ('dist'   in ex) { e.dist = v(ex.id,'dist',ex.dist);   e.dUnit = ex.dUnit; }
-                else if ('dur' in ex) { e.sets = v(ex.id,'sets',ex.sets); e.dur = v(ex.id,'dur',ex.dur); e.dUnit = ex.dUnit; }
-                else if ('weight' in ex) { e.sets = v(ex.id,'sets',ex.sets); e.reps = v(ex.id,'reps',ex.reps); e.weight = v(ex.id,'weight',ex.weight); e.wUnit = ex.wUnit; }
-                else { e.sets = v(ex.id,'sets',ex.sets); e.reps = v(ex.id,'reps',ex.reps); }
-                return e;
-            });
-            if (!await writeWorkout(todayStr(), 'lift_walk', exercises)) return;
-            liftFormOpen = false; liftFormValues = {};
-            renderTodayTab();
-        };
-
-        async function writeWorkout(dateStr, workoutType, exercises) {
-            if (!currentUser) return false;
-            const data = { workoutType, date: dateStr, type: 'workout_session', userId: currentUser.uid, timestamp: serverTimestamp() };
-            if (exercises) data.exercises = exercises;
-            let ok = false;
+            const entry = { optionId, date, userId: currentUser.uid, timestamp: serverTimestamp() };
             await dbOp(async () => {
-                validateWrite('workout_checks', data);
-                await setDoc(doc(db, 'workout_checks', `${currentUser.uid}_${dateStr}_workout_session`), data);
-                showToast(`${WORKOUTS[workoutType].label} logged`);
-                ok = true;
+                validateWrite('workout_entries', entry);
+                await setDoc(doc(db, 'workout_entries', workoutEntryId(currentUser.uid, date)), entry);
+                showToast(`${workoutOptionsById.get(optionId)?.name ?? 'Workout'} logged`);
             });
-            return ok;
         }
-        window.saveWorkoutType    = workoutType => writeWorkout(todayStr(), workoutType);
-        window.saveWorkoutForDate = (workoutType, year, month, day) => writeWorkout(dateKey(year, month, day), workoutType);
+        window.logWorkout = optionId => logWorkout(optionId, todayStr());
+        window.saveWorkoutForDate = (optionId, year, month, day) => logWorkout(optionId, dateKey(year, month, day));
+
+        // Removes a day's workout and the exercises logged with it.
+        window.undoWorkout = date => currentUser && dbOp(async () => {
+            const batch = writeBatch(db);
+            batch.delete(doc(db, 'workout_entries', workoutEntryId(currentUser.uid, date)));
+            exerciseLogs.filter(l => l.date === date).forEach(l => batch.delete(doc(db, 'exercise_logs', l.id)));
+            await batch.commit();
+        });
 
         // ── Weight Trend Chart ────────────────────────────────────
         let weightChartInstance = null;
@@ -641,7 +761,6 @@
 
             label.innerText = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric' }).format(currentCalendarDate);
 
-            let liftWalkDays = 0, walkDays = 0, restDays = 0;
             let sleepTotal = 0, sleepCount = 0, weightTotal = 0, weightCount = 0;
 
             const monthPrefix = dateKey(year, month, 1).slice(0, 8);
@@ -649,12 +768,9 @@
                 if (!log.date?.startsWith(monthPrefix)) return;
                 if (log.type === 'sleep')          { sleepTotal  += log.hours;  sleepCount++;  }
                 else if (log.type === 'weight')    { weightTotal += log.weight; weightCount++; }
-                else if (log.type === 'workout_session') {
-                    if (log.workoutType === 'lift_walk') liftWalkDays++;
-                    else if (log.workoutType === 'walk') walkDays++;
-                    else if (log.workoutType === 'rest') restDays++;
-                }
             });
+            const workoutDays = new Map(workoutOptions.filter(o => !o.archived).map(o => [o.id, 0]));
+            workoutEntries.filter(e => e.date?.startsWith(monthPrefix)).forEach(e => workoutDays.set(e.optionId, (workoutDays.get(e.optionId) ?? 0) + 1));
 
             const stat = (lbl, val, unit) => `
                 <div class="bg-slate-50 p-2 rounded-lg border border-slate-100 flex flex-col justify-center">
@@ -666,9 +782,7 @@
             const avgWeight = weightCount ? (weightTotal / weightCount).toFixed(1) : '—';
 
             let html = '';
-            html += stat('Lift + Walk', liftWalkDays || '—', liftWalkDays ? ' days' : '');
-            html += stat('Walk',        walkDays     || '—', walkDays     ? ' days' : '');
-            html += stat('Rest',        restDays     || '—', restDays     ? ' days' : '');
+            for (const [id, n] of workoutDays) html += stat(escapeHtml(workoutOptionsById.get(id)?.name ?? 'Workout'), n || '—', n ? ' days' : '');
             html += stat('Avg Sleep',   avgSleep,  sleepCount  ? ' hrs' : '');
             html += stat('Avg Weight',  avgWeight, weightCount ? ' lbs' : '');
             grid.innerHTML = html;
@@ -681,16 +795,24 @@
             unsubscribers.forEach(fn => fn());
             unsubscribers = [];
 
-            let dietLogs = [], workoutLogs = [], legacyLogs = [], sleepLogs = [], weightLogs = [], workoutCheckLogs = [], optionDocs = [], eatLogs = [];
-            let converted = null;   // null until meal_options has loaded, then true/false
+            let dietLogs = [], legacyDietLogs = [], sleepLogs = [], weightLogs = [], optionDocs = [], eatLogs = [];
+            let workoutOptionDocs = [], entryDocs = [], exerciseDocs = [], exerciseLogDocs = [];
+            let converted = null;          // null until meal_options has loaded, then true/false
+            let workoutsConverted = null;  // same for workout_options
             const refresh = () => {
-                currentLogs = [...dietLogs, ...workoutLogs, ...legacyLogs, ...sleepLogs, ...weightLogs, ...workoutCheckLogs]
+                currentLogs = [...dietLogs, ...legacyDietLogs, ...sleepLogs, ...weightLogs]
                     .sort((a, b) => getMillis(b.timestamp) - getMillis(a.timestamp));
+                workoutOptions = workoutOptionDocs.filter(d => typeof d.name === 'string' && !d.kind).map(d => ({ ...d, archived: !!d.archived }));
+                workoutOptionsById = indexById(workoutOptions);
+                workoutEntries = entryDocs;
+                exercises = exerciseDocs.map(d => ({ ...d, archived: !!d.archived, order: d.order ?? 0 }));
+                exercisesById = indexById(exercises);
+                exerciseLogs = exerciseLogDocs;
                 currentOptions = optionDocs.filter(d => typeof d.name === 'string' && !d.kind)
                     .map(d => ({ ...d, onPlan: d.onPlan !== false, meals: d.meals ?? [], archived: !!d.archived }));
                 optionsById = indexById(currentOptions);
                 currentEats = eatLogs;
-                for (const [fn, arg] of [[renderCalendar, currentLogs], [updateMonthlySummary, currentLogs], [renderWeightChart, currentLogs], [renderWeeklySummary, undefined], [renderTodayTab, undefined], [renderPlanTab, undefined]]) {
+                for (const [fn, arg] of [[renderCalendar, currentLogs], [updateMonthlySummary, currentLogs], [renderWeightChart, currentLogs], [renderWeeklySummary, undefined], [renderTodayTab, undefined], [renderPlanTab, undefined], [renderPlanWorkouts, undefined]]) {
                     try { arg !== undefined ? fn(arg) : fn(); } catch(e) { console.error(fn.name + ':', e); }
                 }
                 if (_activeModal && !_dayEditState && optionForm?.mode !== 'modal') {
@@ -702,8 +824,9 @@
 
                 const list = document.getElementById('historyList');
                 const historyEntries = [
-                    ...currentLogs.filter(l => l.type !== 'workout_check'),
+                    ...currentLogs,
                     ...eatLogs.map(l => ({ ...l, _isEat: true })),
+                    ...entryDocs.map(e => ({ ...e, _isWorkout: true })),
                 ].sort((a, b) => getMillis(b.timestamp) - getMillis(a.timestamp)).slice(0, 60);
 
                 if (!historyEntries.length) {
@@ -720,8 +843,11 @@
                     else if (log.type === 'diet')    text = `<span class="text-negative font-medium">Diet Break:</span> ${escapeHtml(log.description)}`;
                     else if (log.type === 'sleep')   text = `<span class="text-blue-500 font-medium">Sleep:</span> ${log.hours} hrs`;
                     else if (log.type === 'weight')  text = `<span class="text-purple-500 font-medium">Weight:</span> ${log.weight} lbs`;
-                    else if (log.workoutType) text = `<span class="text-primary font-medium">Workout:</span> ${workoutLabel(log)}`;
-                    else text = `<span class="text-primary font-medium">Workout:</span> ${(log.exercises || []).map(e => e.weight ? `${escapeHtml(e.name)} (${e.weight}lbs x ${e.reps})` : `${escapeHtml(e.name)} (${e.value}${e.unit})`).join(', ')}`;
+                    else if (log._isWorkout) {
+                        const lifts = exerciseLogDocs.filter(l => l.date === log.date).map(l => `${escapeHtml(exercisesById.get(l.exerciseId)?.name ?? 'Exercise')} ${exerciseText(exercisesById.get(l.exerciseId)?.kind, l)}`);
+                        text = `<span class="text-primary font-medium">Workout:</span> ${workoutLabel(log)}${lifts.length ? ` <span class="text-slate-500">· ${lifts.join(', ')}</span>` : ''}`;
+                    }
+                    else return '';
                     return `<li class="p-3 bg-slate-50 rounded-lg border border-slate-100 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1"><div class="flex-1 text-xs sm:text-sm">${text}</div><div class="text-[10px] text-slate-400 whitespace-nowrap">${date}</div></li>`;
                 }).join('');
             };
@@ -730,12 +856,21 @@
             const q = col => query(collection(db, col), where('userId', '==', uid));
             const normDoc = (d, type) => normalizeLog({ id: d.id, ...d.data() }, type);
             const migrationId = `${uid}_migration_v2`;
+            const workoutMigrationId = `${uid}_workouts_migration_v1`;
             unsubscribers.push(onSnapshot(q('diet_breaks'),    s => { dietLogs         = s.docs.map(d => normDoc(d, 'diet')); refresh(); }));
-            unsubscribers.push(onSnapshot(q('workouts'),       s => { workoutLogs      = s.docs.map(d => normDoc(d, 'workout_session')); refresh(); }));
-            unsubscribers.push(onSnapshot(q('workout_logs'),   s => { legacyLogs       = s.docs.map(d => normDoc(d, d.data().type ?? 'workout_session')); refresh(); }));
+            // The original app kept some diet breaks in workout_logs; only those are still read from it.
+            unsubscribers.push(onSnapshot(q('workout_logs'),   s => { legacyDietLogs   = s.docs.filter(d => d.data().type === 'diet').map(d => normDoc(d, 'diet')); refresh(); }));
             unsubscribers.push(onSnapshot(q('sleep_logs'),     s => { sleepLogs        = s.docs.map(d => normDoc(d, 'sleep')); refresh(); }));
             unsubscribers.push(onSnapshot(q('weight_logs'),    s => { weightLogs       = s.docs.map(d => normDoc(d, 'weight')); refresh(); }));
-            unsubscribers.push(onSnapshot(q('workout_checks'), s => { workoutCheckLogs = s.docs.map(d => normDoc(d, d.data().type ?? 'workout_check')); refresh(); }));
+            unsubscribers.push(onSnapshot(q('workout_entries'), s => { entryDocs       = s.docs.map(d => normDoc(d)); refresh(); }));
+            unsubscribers.push(onSnapshot(q('exercises'),       s => { exerciseDocs    = s.docs.map(d => ({ id: d.id, ...d.data() })); refresh(); }));
+            unsubscribers.push(onSnapshot(q('exercise_logs'),   s => { exerciseLogDocs = s.docs.map(d => normDoc(d)); refresh(); }));
+            unsubscribers.push(onSnapshot(q('workout_options'), s => {
+                workoutOptionDocs = s.docs.map(d => ({ id: d.id, ...d.data() }));
+                workoutsConverted = workoutOptionDocs.some(d => d.id === workoutMigrationId);
+                refresh();
+                convertWorkoutsOnce();
+            }));
             unsubscribers.push(onSnapshot(q('eat_logs'),       s => { eatLogs          = s.docs.map(d => normDoc(d)); refresh(); }));
             unsubscribers.push(onSnapshot(q('meal_options'),   s => {
                 optionDocs = s.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -779,6 +914,36 @@
                 });
                 if (ok && total) showToast(`Moved ${total} past entries to the new meal options`);
                 if (!ok) converting = false;
+            }
+
+            // One time only: copy workout_checks / workouts / workout_logs into the workout collections.
+            let convertingWorkouts = false;
+            async function convertWorkoutsOnce() {
+                if (convertingWorkouts || workoutsConverted !== false) return;
+                convertingWorkouts = true;
+                let total = 0;
+                const ok = await dbOp(async () => {
+                    const load = async col => (await getDocs(q(col))).docs.map(d => normDoc(d));
+                    const [checks, oldWorkouts, oldLogs] = await Promise.all([load('workout_checks'), load('workouts'), load('workout_logs')]);
+                    const r = convertWorkouts({ uid, checks, legacy: [...oldWorkouts, ...oldLogs] });
+                    const put = (col, id, data) => { validateWrite(col, data); return b => b.set(doc(db, col, id), data); };
+                    const stamp = { userId: uid, timestamp: serverTimestamp() };
+                    const ops = [
+                        ...r.workoutOptions.map(o => put('workout_options', o.id, { name: o.name, tdee: o.tdee, lift: o.lift, note: o.note, archived: o.archived, ...stamp })),
+                        ...r.exercises.map(e => put('exercises', e.id, { name: e.name, kind: e.kind, order: e.order, start: e.start, note: e.note, archived: e.archived, ...stamp })),
+                        ...r.entries.map(e => put('workout_entries', e.id, { optionId: e.optionId, date: e.date, userId: uid, timestamp: e.timestamp ?? serverTimestamp() })),
+                        ...r.exerciseLogs.map(({ id, timestamp, ...l }) => put('exercise_logs', id, { ...l, userId: uid, timestamp: timestamp ?? serverTimestamp() })),
+                    ];
+                    for (let i = 0; i < ops.length; i += 400) {
+                        const batch = writeBatch(db);
+                        ops.slice(i, i + 400).forEach(op => op(batch));
+                        await batch.commit();
+                    }
+                    await setDoc(doc(db, 'workout_options', workoutMigrationId), { kind: 'migration', entries: r.entries.length, exerciseLogs: r.exerciseLogs.length, userId: uid, timestamp: serverTimestamp() });
+                    total = r.entries.length;
+                });
+                if (ok && total) showToast(`Moved ${total} past workout days to the new format`);
+                if (!ok) convertingWorkouts = false;
             }
         }
 
@@ -1013,22 +1178,19 @@
             // Workout
             const wLog = findWorkout(dateStr);
             if (wLog) {
-                addRow('Workout', workoutLabel(wLog), true, `undoLog('workout_checks','${wLog.id}')`, 'Change');
-                if (wLog.exercises) {
-                    wLog.exercises.forEach(ex => {
-                        let detail;
-                        if ('dist'   in ex) detail = `${ex.dist} ${ex.dUnit}`;
-                        else if ('dur' in ex) detail = `${ex.sets}×${ex.dur} ${ex.dUnit}`;
-                        else if ('weight' in ex && ex.weight) detail = `${ex.sets}×${ex.reps} @ ${ex.weight} ${ex.wUnit}`;
-                        else detail = `${ex.sets}×${ex.reps}`;
-                        addRow(ex.name, detail, true);
+                addRow('Workout', workoutLabel(wLog), true, `undoWorkout('${dateStr}')`, 'Change');
+                exerciseLogs.filter(l => l.date === dateStr)
+                    .sort((a, b) => (exercisesById.get(a.exerciseId)?.order ?? 99) - (exercisesById.get(b.exerciseId)?.order ?? 99))
+                    .forEach(l => {
+                        const ex = exercisesById.get(l.exerciseId);
+                        addRow(escapeHtml(ex?.name ?? 'Exercise'), exerciseText(ex?.kind, l), true);
                     });
-                }
             } else {
-                const btn = (type, label) => `<button onclick="saveWorkoutForDate('${type}',${year},${month},${day})" class="flex-1 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors">${label}</button>`;
+                const btns = workoutOptions.filter(o => !o.archived).map(o =>
+                    `<button onclick="saveWorkoutForDate('${o.id}',${year},${month},${day})" class="flex-1 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors">${escapeHtml(o.name)}</button>`).join('');
                 rows.push(`<div class="p-3 bg-slate-50 border border-slate-100 rounded-xl">
                     <p class="text-sm font-semibold text-slate-800 mb-2">Workout</p>
-                    <div class="flex gap-2">${btn('lift_walk','Lift + Walk')}${btn('walk','Walk')}${btn('rest','Rest')}</div>
+                    <div class="flex gap-2">${btns}</div>
                 </div>`);
             }
 
