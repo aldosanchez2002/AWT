@@ -37,6 +37,8 @@
         let exercises = [], exercisesById = new Map();
         let exerciseLogs = [];            // what was actually lifted, per exercise per day
         let workoutForm = null;           // Plan tab: { type: 'workout' | 'exercise', editId? }
+        let dataReady = false;            // true once meals and workouts have loaded
+        const SPINNER = '<span class="inline-block w-4 h-4 border-2 border-slate-300 border-t-emerald-500 rounded-full animate-spin align-[-3px]"></span>';
         let currentOptions = [];          // meal_options, including archived ones
         let optionsById    = new Map();
         let currentEats    = [];          // eat_logs: { optionId, slot, date, timestamp }
@@ -351,6 +353,9 @@
                 if (hour < 12) active.push(weightCard); else future.push(weightCard);
             }
 
+            if (!dataReady) {
+                active.push(`<div class="p-4 bg-white border border-slate-200 rounded-xl text-sm text-slate-400 text-center">${SPINNER} <span class="ml-1">Loading meals and workouts…</span></div>`);
+            } else {
             // ── Food — one card per slot; each log points at an option ──
             const todaysEats = currentEats.filter(l => l.date === dateStr).sort((a, b) => getMillis(a.timestamp) - getMillis(b.timestamp));
             for (const slot of SLOTS) {
@@ -396,6 +401,7 @@
                     <div class="flex gap-2">${btns || '<p class="text-xs text-slate-400">No workout options yet.</p>'}</div>
                 </div>`);
             }
+            }
 
             // Build Up Next: active items then "Later today" divider + future previews
             const divider = `
@@ -437,6 +443,7 @@
         function renderPlanTab() {
             const el = document.getElementById('plan-meals');
             if (!el) return;
+            if (!dataReady) { el.innerHTML = `<p class="text-sm text-slate-400 text-center py-4">${SPINNER} <span class="ml-1">Loading…</span></p>`; return; }
             const fmtRange = ([a, b], unit) => a === b ? `${a.toLocaleString('en-US')}${unit}` : `${a.toLocaleString('en-US')}–${b.toLocaleString('en-US')}${unit}`;
             const action = (onclick, label, hover) => `<button onclick="${onclick}" class="text-[11px] text-slate-400 ${hover} transition-colors">${label}</button>`;
             const used = new Set(currentEats.map(l => l.optionId));
@@ -551,6 +558,7 @@
         function renderPlanWorkouts() {
             const el = document.getElementById('plan-workouts');
             if (!el) return;
+            if (!dataReady) { el.innerHTML = `<p class="text-sm text-slate-400 text-center py-4">${SPINNER} <span class="ml-1">Loading…</span></p>`; return; }
             const weightLb = currentWeight();
             const btn = (onclick, label, hover = 'hover:text-indigo-600') => `<button onclick="${onclick}" class="text-[11px] text-slate-400 ${hover} transition-colors">${label}</button>`;
             const formFor = (type, id) => workoutForm?.type === type && workoutForm.editId === id ? `<div class="mt-2">${workoutFormHtml()}</div>` : '';
@@ -655,6 +663,8 @@
             renderPlanTab();
             renderPlanWorkouts();
             setInterval(() => renderTodayTab(), 60000);
+            window.__appStarted = true;                        // tells the startup watchdog in index.html we're up
+            try { sessionStorage.removeItem('awt_retried'); } catch (_) {}
         }
 
         window.undoLog = async (col, docId) => {
@@ -899,6 +909,9 @@
             const uid = currentUser.uid;
             const q = col => query(collection(db, col), where('userId', '==', uid));
             const normDoc = (d, type) => normalizeLog({ id: d.id, ...d.data() }, type);
+            // The Today and Plan tabs show "Loading…" until each of these has answered once.
+            const pending = new Set(['meal_options', 'eat_logs', 'workout_options', 'workout_entries', 'exercises', 'exercise_logs']);
+            const arrived = col => { if (pending.delete(col) && !pending.size) dataReady = true; };
             const migrationId = `${uid}_migration_v2`;
             const workoutMigrationId = `${uid}_workouts_migration_v1`;
             const burnUpgradeId      = `${uid}_workouts_migration_v2`;   // burn from exercises
@@ -907,10 +920,11 @@
             unsubscribers.push(onSnapshot(q('workout_logs'),   s => { legacyDietLogs   = s.docs.filter(d => d.data().type === 'diet').map(d => normDoc(d, 'diet')); refresh(); }));
             unsubscribers.push(onSnapshot(q('sleep_logs'),     s => { sleepLogs        = s.docs.map(d => normDoc(d, 'sleep')); refresh(); }));
             unsubscribers.push(onSnapshot(q('weight_logs'),    s => { weightLogs       = s.docs.map(d => normDoc(d, 'weight')); refresh(); }));
-            unsubscribers.push(onSnapshot(q('workout_entries'), s => { entryDocs       = s.docs.map(d => normDoc(d)); refresh(); }));
-            unsubscribers.push(onSnapshot(q('exercises'),       s => { exerciseDocs    = s.docs.map(d => ({ id: d.id, ...d.data() })); exercisesLoaded = true; refresh(); upgradeBurnOnce(); }));
-            unsubscribers.push(onSnapshot(q('exercise_logs'),   s => { exerciseLogDocs = s.docs.map(d => normDoc(d)); refresh(); }));
+            unsubscribers.push(onSnapshot(q('workout_entries'), s => { arrived('workout_entries'); entryDocs       = s.docs.map(d => normDoc(d)); refresh(); }));
+            unsubscribers.push(onSnapshot(q('exercises'),       s => { arrived('exercises'); exerciseDocs    = s.docs.map(d => ({ id: d.id, ...d.data() })); exercisesLoaded = true; refresh(); upgradeBurnOnce(); }));
+            unsubscribers.push(onSnapshot(q('exercise_logs'),   s => { arrived('exercise_logs'); exerciseLogDocs = s.docs.map(d => normDoc(d)); refresh(); }));
             unsubscribers.push(onSnapshot(q('workout_options'), s => {
+                arrived('workout_options');
                 workoutOptionDocs = s.docs.map(d => ({ id: d.id, ...d.data() }));
                 workoutsConverted = workoutOptionDocs.some(d => d.id === workoutMigrationId);
                 burnUpgraded      = workoutOptionDocs.some(d => d.id === burnUpgradeId);
@@ -918,8 +932,9 @@
                 convertWorkoutsOnce();
                 upgradeBurnOnce();
             }));
-            unsubscribers.push(onSnapshot(q('eat_logs'),       s => { eatLogs          = s.docs.map(d => normDoc(d)); refresh(); }));
+            unsubscribers.push(onSnapshot(q('eat_logs'),       s => { arrived('eat_logs'); eatLogs          = s.docs.map(d => normDoc(d)); refresh(); }));
             unsubscribers.push(onSnapshot(q('meal_options'),   s => {
+                arrived('meal_options');
                 optionDocs = s.docs.map(d => ({ id: d.id, ...d.data() }));
                 converted  = optionDocs.some(d => d.id === migrationId);
                 refresh();

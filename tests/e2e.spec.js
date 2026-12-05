@@ -164,3 +164,26 @@ test('monthly summary section exists in Progress tab', async ({ page }) => {
     await page.locator('#tab-btn-progress').click();
     await expect(page.locator('#tab-progress').getByText('Monthly Summary')).toBeVisible();
 });
+
+// ── Loading and startup failures ──────────────────────────────────────────
+test('shows a loading state while data has not arrived', async ({ page }) => {
+    // Firebase is blocked in this file, so data never arrives.
+    await expect(page.locator('#upnext-list')).toContainText('Loading meals and workouts…');
+    await expect(page.locator('#today-header')).not.toContainText('Loading');
+    await page.locator('#tab-btn-plan').click();
+    await expect(page.locator('#plan-meals')).toContainText('Loading…');
+});
+
+test('a broken file reloads once, then shows the error instead of a blank page', async ({ page }) => {
+    test.setTimeout(30000);
+    await page.clock.install();
+    await page.route(/js\/logic\.js/, r => r.fulfill({ contentType: 'text/javascript', body: 'export const nothingUseful = 1;' }));
+    await page.goto('/');
+    const reloaded = page.waitForEvent('load');
+    await page.clock.runFor(8500);                 // watchdog fires → one automatic reload
+    await reloaded;
+    await expect(page.locator('#app-error')).toBeHidden();
+    await page.clock.runFor(8500);                 // still broken → error shown, no endless reloading
+    await expect(page.locator('#app-error')).toBeVisible();
+    await expect(page.locator('#app-error-detail')).toContainText(/export|logic/i);
+});

@@ -22,6 +22,11 @@
     </script>
 </head>
 <body class="bg-slate-50 text-slate-900 font-sans antialiased p-4 md:p-8 relative">
+<div id="app-error" class="hidden fixed inset-x-0 top-0 z-50 bg-rose-600 text-white text-xs p-3">
+    <p class="font-semibold">The app didn't start.</p>
+    <pre id="app-error-detail" class="mt-1 whitespace-pre-wrap font-mono text-[10px] opacity-90"></pre>
+    <button onclick="location.reload()" class="mt-2 px-3 py-1 bg-white text-rose-700 font-semibold rounded">Reload</button>
+</div>
 <div id="offline-banner" class="hidden fixed top-0 inset-x-0 z-50 bg-amber-500 text-white text-xs font-semibold text-center py-1.5 px-4">No internet connection — changes may not save</div>
 
     <div id="toast" role="status" aria-live="polite" class="hidden fixed top-4 left-1/2 -translate-x-1/2 bg-emerald-600 text-white px-6 py-3 rounded-lg shadow-lg z-50 transition-opacity font-medium"></div>
@@ -51,7 +56,7 @@
         <div id="tab-today" class="space-y-4">
 
             <!-- Date/time header -->
-            <div id="today-header" class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm"></div>
+            <div id="today-header" class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm"><p class="text-sm text-slate-400"><span class="inline-block w-4 h-4 border-2 border-slate-300 border-t-emerald-500 rounded-full animate-spin align-[-3px]"></span> <span class="ml-1">Loading…</span></p></div>
 
             <!-- Daily stats bar -->
             <div id="today-stats"></div>
@@ -59,7 +64,7 @@
             <!-- Up Next -->
             <section id="upnext-section">
                 <h2 class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2 px-1">Up Next</h2>
-                <div id="upnext-list" class="space-y-2"></div>
+                <div id="upnext-list" class="space-y-2"><p class="text-sm text-slate-400 text-center py-6"><span class="inline-block w-4 h-4 border-2 border-slate-300 border-t-emerald-500 rounded-full animate-spin align-[-3px]"></span> <span class="ml-1">Loading your day…</span></p></div>
             </section>
 
             <!-- Completed -->
@@ -186,6 +191,21 @@
     </main>
 
 
+    <script>
+        // If the app hasn't started in 8 s (e.g. a file failed to load right after a deploy), reload once;
+        // if it still fails, show the error instead of a blank page.
+        window.__appErrors = [];
+        addEventListener('error', e => window.__appErrors.push(e.message || (e.target && e.target.src ? 'Failed to load ' + e.target.src : String(e))), true);
+        addEventListener('unhandledrejection', e => window.__appErrors.push(String((e.reason && e.reason.message) || e.reason)));
+        setTimeout(() => {
+            if (window.__appStarted) return;
+            try {
+                if (!sessionStorage.getItem('awt_retried')) { sessionStorage.setItem('awt_retried', '1'); location.reload(); return; }
+            } catch (_) {}
+            document.getElementById('app-error').classList.remove('hidden');
+            document.getElementById('app-error-detail').textContent = window.__appErrors.join('\n') || 'Nothing loaded within 8 seconds.';
+        }, 8000);
+    </script>
     <script type="module" src="js/app.js"></script>
 </body>
 </html>
