@@ -59,16 +59,6 @@ test('can switch between all tabs', async ({ page }) => {
 });
 
 // ── Plan tab — static content ─────────────────────────────────────────────
-test('Plan tab shows meals and snacks, no daily drink', async ({ page }) => {
-    await page.locator('#tab-btn-plan').click();
-    const plan = page.locator('#tab-plan');
-    await expect(plan.getByText('Breakfast', { exact: true })).toBeVisible();
-    await expect(plan.getByText('Lunch', { exact: true })).toBeVisible();
-    await expect(plan.getByText('Dinner', { exact: true })).toBeVisible();
-    await expect(plan.getByText('Snacks', { exact: true })).toBeVisible();
-    await expect(plan.getByText('Daily Drink')).toHaveCount(0);
-});
-
 test('Today tab has no daily drink picker', async ({ page }) => {
     await expect(page.locator('#upnext-list').getByText('Daily Drink')).toHaveCount(0);
 });
@@ -87,22 +77,6 @@ test('Plan tab shows workout schedule days', async ({ page }) => {
     await expect(plan.getByText(/Lift \+ Walk/)).toBeVisible();
     await expect(plan.getByText(/Cardio/)).toBeVisible();
     await expect(plan.getByText(/Rest/)).toBeVisible();
-});
-
-test('Plan tab shows calorie targets', async ({ page }) => {
-    await page.locator('#tab-btn-plan').click();
-    const plan = page.locator('#tab-plan');
-    await expect(plan.getByText(/~680 cal/)).toBeVisible(); // Breakfast
-    await expect(plan.getByText(/3 options · 715–795 cal/)).toBeVisible(); // Lunch
-    await expect(plan.getByText(/~555 cal/)).toBeVisible(); // Dinner
-});
-
-test('Plan tab shows daily calorie, protein and fiber range', async ({ page }) => {
-    await page.locator('#tab-btn-plan').click();
-    const plan = page.locator('#tab-plan');
-    await expect(plan.getByText(/2,000.*2,270 cal/)).toBeVisible();
-    await expect(plan.getByText(/151.*188g protein/)).toBeVisible();
-    await expect(plan.getByText(/36.*44g fiber/)).toBeVisible();
 });
 
 test('Plan tab shows TDEE for each workout type', async ({ page }) => {
