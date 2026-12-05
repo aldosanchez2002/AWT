@@ -294,3 +294,25 @@ test('adding an exercise puts it in the lift form', async ({ page }) => {
     await page.getByRole('button', { name: 'Lift + Walk' }).click();
     await expect(page.locator('[id$="_ex_romanian-deadlift_weight"]')).toBeVisible();
 });
+
+test('skipped exercises are not logged and show as skipped when editing', async ({ page }) => {
+    await openApp(page, WORKOUT_HISTORY);
+    await workoutsConverted(page);
+    await page.getByRole('button', { name: 'Lift + Walk' }).click();
+    const skip = name => page.locator(`#upnext-list button[onclick$="_ex_${name}')"]`);
+    await skip('planks').click();
+    await skip('walk').click();
+    await expect(page.locator('[id$="_ex_planks_sets"]')).toBeDisabled();
+    await expect(skip('planks')).toHaveText('Undo skip');
+    await page.getByRole('button', { name: 'Log Workout' }).click();
+    await expect(page.locator('#completed-list')).toContainText('Lift + Walk · 4 exercises');
+    const today = (await Object.values(await docs(page, 'exercise_logs'))).filter(l => l.date === '2026-12-05').map(l => l.exerciseId.split('_ex_')[1]).sort();
+    expect(today).toEqual(['dumbbell-row', 'overhead-press', 'pushups', 'squats']);
+
+    await page.locator('#completed-list').getByRole('button', { name: 'Edit' }).click();
+    await expect(skip('walk')).toHaveText('Undo skip');
+    await skip('walk').click();
+    await expect(page.locator('[id$="_ex_walk_dist"]')).toHaveValue('2');   // last time's distance
+    await page.getByRole('button', { name: 'Log Workout' }).click();
+    await expect(page.locator('#completed-list')).toContainText('Lift + Walk · 5 exercises');
+});

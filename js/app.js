@@ -27,6 +27,7 @@
 
         let liftForm       = null;        // { optionId } while the lift form is open (today only)
         let liftFormValues = {};          // typed values, keyed `${exerciseId}_${field}`
+        let liftSkips      = new Set();   // exercise ids skipped this session
 
         let currentCalendarDate = new Date();
         let currentLogs    = [];          // sleep, weight, diet breaks
@@ -246,24 +247,28 @@
         // Today's lift: every active exercise, prefilled from what you did last time.
         function renderLiftForm() {
             const today = todayStr();
-            const inp = (ex, field, val) => {
+            const inp = (ex, field, val, skipped) => {
                 const key = `${ex.id}_${field}`;
                 return `<input type="number" id="lf_${key}" value="${liftFormValues[key] ?? val ?? ''}" min="0" step="${field === 'dur' || field === 'dist' || field === 'weight' ? '0.5' : '1'}"
-                    placeholder="${field === 'weight' ? 'lb' : ''}" oninput="liftFormValues['${key}']=this.value"
-                    class="${field === 'weight' ? 'w-14' : 'w-11'} text-xs text-center border border-slate-200 rounded-md px-1 py-1 focus:outline-none focus:ring-1 focus:ring-emerald-400">`;
+                    placeholder="${field === 'weight' ? 'lb' : ''}" oninput="liftFormValues['${key}']=this.value" ${skipped ? 'disabled' : ''}
+                    class="${field === 'weight' ? 'w-14' : 'w-11'} text-xs text-center border border-slate-200 rounded-md px-1 py-1 focus:outline-none focus:ring-1 focus:ring-emerald-400 disabled:bg-slate-50">`;
             };
             const sep = { sets: '', reps: '×', weight: '@', dur: '×', dist: '' };
             const rows = activeExercises().map(ex => {
                 const vals = prefill(ex, exerciseLogs, today);
                 const fields = EXERCISE_KINDS[ex.kind].fields;
-                const detail = fields.map(f => `${sep[f] ? `<span class="text-xs text-slate-400">${sep[f]}</span>` : ''}${inp(ex, f, vals[f])}${f === 'sets' && fields.length > 1 ? '' : ['weight', 'dur', 'dist'].includes(f) ? `<span class="text-xs text-slate-400">${FIELD_UNITS[f]}</span>` : ''}`).join(' ');
+                const skipped = liftSkips.has(ex.id);
+                const detail = fields.map(f => `${sep[f] ? `<span class="text-xs text-slate-400">${sep[f]}</span>` : ''}${inp(ex, f, vals[f], skipped)}${f === 'sets' && fields.length > 1 ? '' : ['weight', 'dur', 'dist'].includes(f) ? `<span class="text-xs text-slate-400">${FIELD_UNITS[f]}</span>` : ''}`).join(' ');
                 const last = lastSession(ex.id, exerciseLogs, today);
                 return `<div>
-                    <div class="flex items-center gap-1.5">
-                        <span class="text-xs font-medium text-slate-700 w-28 shrink-0">${escapeHtml(ex.name)}</span>
+                    <div class="flex items-center gap-1.5 ${skipped ? 'opacity-40' : ''}">
+                        <span class="text-xs font-medium text-slate-700 w-28 shrink-0 ${skipped ? 'line-through' : ''}">${escapeHtml(ex.name)}</span>
                         ${detail}
                     </div>
-                    <p class="text-[10px] text-slate-400 ml-[7.4rem]">${last ? `last: ${exerciseText(ex.kind, last)} · ${shortDate(last.date)}` : 'first time'}</p>
+                    <div class="flex items-center justify-between ml-[7.4rem]">
+                        <p class="text-[10px] text-slate-400">${skipped ? 'skipped today' : last ? `last: ${exerciseText(ex.kind, last)} · ${shortDate(last.date)}` : 'first time'}</p>
+                        <button onclick="toggleSkip('${ex.id}')" class="text-[10px] font-semibold ${skipped ? 'text-emerald-600' : 'text-slate-400 hover:text-rose-500'}">${skipped ? 'Undo skip' : 'Skip'}</button>
+                    </div>
                 </div>`;
             }).join('');
             return `<div class="p-3 bg-white border border-slate-200 shadow-sm rounded-xl">
@@ -272,7 +277,6 @@
                     <button onclick="closeLiftForm()" class="text-xs text-slate-400 hover:text-slate-600 transition-colors">Cancel</button>
                 </div>
                 <div class="space-y-2 mb-3">${rows}</div>
-                <p class="text-[10px] text-slate-400 mb-2">Leave an exercise blank to skip it.</p>
                 <button onclick="saveLift()" class="w-full py-2 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold rounded-lg transition-colors">Log Workout</button>
             </div>`;
         }
@@ -630,8 +634,9 @@
         };
 
         // ── Workouts ──
-        window.openLiftForm  = optionId => { liftForm = { optionId }; liftFormValues = {}; renderTodayTab(); };
-        window.closeLiftForm = () => { liftForm = null; liftFormValues = {}; renderTodayTab(); };
+        window.openLiftForm  = optionId => { liftForm = { optionId }; liftFormValues = {}; liftSkips = new Set(); renderTodayTab(); };
+        window.closeLiftForm = () => { liftForm = null; liftFormValues = {}; liftSkips = new Set(); renderTodayTab(); };
+        window.toggleSkip    = id => { liftSkips.has(id) ? liftSkips.delete(id) : liftSkips.add(id); renderTodayTab(); };
         // Reopens today's lift with what was saved; saving again overwrites today's logs, Cancel keeps them.
         window.editLift = () => {
             const date = todayStr();
@@ -639,6 +644,8 @@
             for (const l of exerciseLogs.filter(l => l.date === date)) {
                 for (const f of Object.keys(FIELD_UNITS)) if (l[f] != null) liftFormValues[`${l.exerciseId}_${f}`] = l[f];
             }
+            // Exercises not logged today were skipped.
+            liftSkips = new Set(activeExercises().filter(ex => !exerciseLogs.some(l => l.date === date && l.exerciseId === ex.id)).map(ex => ex.id));
             liftForm = { optionId: findWorkout(date)?.optionId };
             renderTodayTab();
         };
@@ -655,7 +662,7 @@
                 for (const ex of activeExercises()) {
                     const values = Object.fromEntries(EXERCISE_KINDS[ex.kind].fields.map(f => [f, read(ex, f)]).filter(([, v]) => v != null));
                     const ref = doc(db, 'exercise_logs', exerciseLogId(ex.id, date));
-                    if (!Object.keys(values).length) { batch.delete(ref); continue; }
+                    if (liftSkips.has(ex.id) || !Object.keys(values).length) { batch.delete(ref); continue; }
                     const log = { exerciseId: ex.id, date, ...values, userId: currentUser.uid, timestamp: serverTimestamp() };
                     validateWrite('exercise_logs', log);
                     batch.set(ref, log);
@@ -663,7 +670,7 @@
                 await batch.commit();
             });
             if (!ok) return;
-            liftForm = null; liftFormValues = {};
+            liftForm = null; liftFormValues = {}; liftSkips = new Set();
             showToast(`${workoutOptionsById.get(findWorkout(date)?.optionId)?.name ?? 'Workout'} logged`);
             renderTodayTab();
         };
