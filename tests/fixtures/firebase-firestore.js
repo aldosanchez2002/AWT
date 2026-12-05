@@ -26,7 +26,7 @@ export const deleteDoc = async ref => { db[ref.col]?.delete(ref.id); emit(ref.co
 export const writeBatch = () => {
     const ops = [];
     return {
-        set: (ref, data) => ops.push(() => write(ref, data)),
+        set: (ref, data, opts) => ops.push(() => write(ref, data, opts)),
         delete: ref => ops.push(() => db[ref.col]?.delete(ref.id)),
         commit: async () => { ops.forEach(op => op()); new Set(ops.length ? Object.keys(db) : []).forEach(emit); },
     };

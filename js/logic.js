@@ -3,9 +3,9 @@
 // Data model:
 //   meal_options:    { id, name, cal, protein, fiber, onPlan, meals: [] = any slot | ['Breakfast', …], archived }
 //   eat_logs:        { id, optionId, slot, date: 'YYYY-MM-DD', timestamp }
-//   workout_options: { id, name, tdee, lift, archived }        tdee = total calories burned on a day with this workout
+//   workout_options: { id, name, exerciseIds, burn, note, archived }  burn = typical extra calories, used when no exercises are logged
 //   workout_entries: { id, optionId, date, timestamp }        one per day
-//   exercises:       { id, name, kind, order, start, archived } kind: weight | reps | time | distance
+//   exercises:       { id, name, kind, intensity, order, start, note, archived } kind: weight | reps | time | distance
 //   exercise_logs:   { id, exerciseId, date, timestamp, sets?, reps?, weight?, dur?, dist? }
 // Food and workout days are read through their option, so editing an option updates every day it was logged.
 // Exercise logs are different: they record what you actually lifted, so each one keeps its own numbers.
@@ -27,8 +27,45 @@ export const MEAL_NOTES = {
     Lunch: 'Salads have no dressing: lettuce, spinach, tomato, carrots, cucumber, beet, edamame, chickpeas, black beans (+½ cup), red onion, pumpkin seeds.',
 };
 
-// Calories burned on a day with no workout logged: resting burn ~2,060 (Mifflin-St Jeor: 230 lb, 5'11", 23, male) × 1.2.
-export const BASE_TDEE = 2470;
+// ── Calories burned ──
+// Daily burn = resting burn (Mifflin-St Jeor × 1.2 for everyday movement, from your latest weight) + the exercises logged that day.
+export const PROFILE = { heightCm: 180.3, age: 23, male: true, startWeightLb: 230 };
+const LB_TO_KG = 0.45359237;
+export const baseTdee = (weightLb = PROFILE.startWeightLb) =>
+    Math.round((10 * weightLb * LB_TO_KG + 6.25 * PROFILE.heightCm - 5 * PROFILE.age + (PROFILE.male ? 5 : -161)) * 1.2);
+
+// Effort levels in METs (multiples of resting energy). Distance ones also set the pace used to turn miles into minutes.
+export const INTENSITIES = {
+    light:    { label: 'Light (bodyweight, easy)', met: 3.8 },
+    moderate: { label: 'Moderate (weights)',       met: 5.0 },
+    hard:     { label: 'Hard (heavy, short rest)', met: 6.0 },
+    walk:     { label: 'Walk (3 mph)',             met: 3.5, mph: 3 },
+    brisk:    { label: 'Brisk walk (3.5 mph)',     met: 4.3, mph: 3.5 },
+    jog:      { label: 'Jog (5 mph)',              met: 8.3, mph: 5 },
+    run:      { label: 'Run (6 mph)',              met: 9.8, mph: 6 },
+};
+export const intensitiesFor = kind => kind === 'distance' ? ['walk', 'brisk', 'jog', 'run'] : ['light', 'moderate', 'hard'];
+export const intensityOf = ex => {
+    const allowed = intensitiesFor(ex?.kind);
+    return allowed.includes(ex?.intensity) ? ex.intensity : ex?.kind === 'distance' ? 'walk' : ex?.kind === 'weight' ? 'moderate' : 'light';
+};
+const SECONDS_PER_REP = 3, REST_PER_SET_S = 60;
+
+// Extra calories (above resting) for one logged exercise. Time and effort dominate; the weight adds the work of moving it.
+export function exerciseBurn(ex, v = {}, weightLb = PROFILE.startWeightLb) {
+    if (!ex) return 0;
+    const { met, mph } = INTENSITIES[intensityOf(ex)];
+    const kg = weightLb * LB_TO_KG;
+    let minutes = 0, work = 0;
+    if (ex.kind === 'distance') minutes = (v.dist ?? 0) / mph * 60;
+    else if (ex.kind === 'time') minutes = (v.sets ?? 0) * (v.dur ?? 0);
+    else {
+        minutes = (v.sets ?? 0) * ((v.reps ?? 0) * SECONDS_PER_REP + REST_PER_SET_S) / 60;
+        // lifting the load ~0.5 m per rep at ~25% muscle efficiency
+        if (ex.kind === 'weight') work = (v.sets ?? 0) * (v.reps ?? 0) * (v.weight ?? 0) * LB_TO_KG * 9.81 * 0.5 / 0.25 / 4184;
+    }
+    return Math.round((met - 1) * kg * minutes / 60 + work);
+}
 
 // Which numbers each kind of exercise records, and their units.
 export const EXERCISE_KINDS = {
@@ -140,8 +177,37 @@ export function planRange(options = []) {
 
 // ── Workouts ──
 export const workoutFor = (date, entries = []) => entries.find(e => e.date === date);
-export const tdeeForDay = (date, entries = [], workoutOptionsById = new Map()) =>
-    workoutOptionsById.get(workoutFor(date, entries)?.optionId)?.tdee ?? BASE_TDEE;
+
+// Latest weigh-in on or before a date (falls back to the starting weight).
+export const weightOn = (date, weightLogs = []) =>
+    weightLogs.filter(l => l.date && l.date <= date && typeof l.weight === 'number')
+        .sort((a, b) => b.date.localeCompare(a.date) || getMillis(b.timestamp) - getMillis(a.timestamp))[0]?.weight ?? PROFILE.startWeightLb;
+
+// Options saved before burn was calculated stored a whole-day `tdee` (based on 2,470 resting).
+export const optionBurn = o => o?.burn ?? (o?.tdee != null ? Math.max(0, o.tdee - 2470) : 0);
+
+// Which exercises a workout option uses. Older options only had `lift: true`, meaning "every exercise not used elsewhere".
+export function exerciseIdsOf(option, options = [], exercises = []) {
+    if (Array.isArray(option?.exerciseIds)) return option.exerciseIds;
+    if (!option?.lift) return [];
+    const claimed = new Set(options.flatMap(o => o.exerciseIds ?? []));
+    return exercises.filter(e => !claimed.has(e.id)).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map(e => e.id);
+}
+
+// What a day burned: resting + logged exercises, or resting + the option's typical burn if nothing was logged in detail.
+export function dayBurn(date, { entries = [], workoutOptionsById = new Map(), exercisesById = new Map(), exerciseLogs = [], weightLogs = [] } = {}) {
+    const weightLb = weightOn(date, weightLogs);
+    const base = baseTdee(weightLb);
+    const entry = workoutFor(date, entries);
+    if (!entry) return { tdee: base, base, exercise: 0, estimated: false };
+    const burns = exerciseLogs.filter(l => l.date === date).map(l => exerciseBurn(exercisesById.get(l.exerciseId), l, weightLb));
+    if (burns.some(b => b > 0)) {
+        const exercise = burns.reduce((a, b) => a + b, 0);
+        return { tdee: base + exercise, base, exercise, estimated: false };
+    }
+    const exercise = optionBurn(workoutOptionsById.get(entry.optionId));
+    return { tdee: base + exercise, base, exercise, estimated: exercise > 0 };
+}
 
 // One log per exercise per day, so re-saving a day's lift overwrites instead of duplicating.
 export const exerciseLogId = (exerciseId, date) => `${exerciseId}_${date}`;
@@ -178,7 +244,7 @@ export const average = xs => xs.length ? Math.round(xs.reduce((a, b) => a + b, 0
 export const WRITE_SCHEMA = {
     sleep_logs:     { hours: 'number', date: 'string', userId: 'string' },
     weight_logs:    { weight: 'number', date: 'string', userId: 'string' },
-    workout_options: { name: 'string', tdee: 'number', lift: 'boolean', archived: 'boolean', userId: 'string' },
+    workout_options: { name: 'string', burn: 'number', exerciseIds: 'array', archived: 'boolean', userId: 'string' },
     workout_entries: { optionId: 'string', date: 'string', userId: 'string' },
     exercises:       { name: 'string', kind: 'string', order: 'number', archived: 'boolean', userId: 'string' },
     exercise_logs:   { exerciseId: 'string', date: 'string', userId: 'string' },
@@ -195,6 +261,7 @@ export function validateWrite(colName, data) {
         if (type === 'number' && (!isFinite(v) || v < 0)) throw new Error(`${colName}: '${field}' must be a non-negative number`);
     }
     if (colName === 'exercises' && !EXERCISE_KINDS[data.kind]) throw new Error(`exercises: unknown kind '${data.kind}'`);
+    if (colName === 'exercises' && data.intensity != null && !intensitiesFor(data.kind).includes(data.intensity)) throw new Error(`exercises: intensity '${data.intensity}' doesn't fit a ${data.kind} exercise`);
     if (colName === 'exercise_logs') {
         for (const f of Object.keys(FIELD_UNITS)) {
             if (data[f] != null && (typeof data[f] !== 'number' || !isFinite(data[f]) || data[f] < 0)) throw new Error(`exercise_logs: '${f}' must be a non-negative number`);

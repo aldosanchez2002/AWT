@@ -6,10 +6,11 @@
             dateKey, ymd, todayStr, parseDateKey, getLogDate, getMillis, normalizeLog,
             calcDayTotals as calcTotals, fmtNet, average, validateWrite,
             macrosOf, indexById, optionDocId, optionsForSlot, searchOptions, uniqueOptionName, planRange, slugify,
-            EXERCISE_KINDS, FIELD_UNITS, workoutFor, tdeeForDay, exerciseHistory, lastSession, prefill, exerciseText,
+            EXERCISE_KINDS, FIELD_UNITS, workoutFor, exerciseHistory, lastSession, prefill, exerciseText,
+            dayBurn, baseTdee, weightOn, exerciseBurn, exerciseIdsOf, optionBurn, INTENSITIES, intensitiesFor, intensityOf,
             exerciseLogId, workoutEntryId,
         } from './logic.js';
-        import { convertHistory, convertWorkouts } from './convert.js';
+        import { convertHistory, convertWorkouts, upgradeWorkouts } from './convert.js';
 
         const userFirebaseConfig = {
             apiKey: "AIzaSyD2tz4O41nHGlWii8tJJk9mDnwlWz7s4WI",
@@ -43,8 +44,17 @@
         const openPlanSections = new Set();
         const dbOp = async (fn) => { try { await fn(); return true; } catch(e) { showToast('DB Error: ' + e.message); return false; } };
         const findWorkout   = dateStr => workoutFor(dateStr, workoutEntries);
-        const getActualTDEE = dateStr => tdeeForDay(dateStr, workoutEntries, workoutOptionsById);
-        const activeExercises = () => exercises.filter(e => !e.archived).sort((a, b) => a.order - b.order);
+        const weightLogs    = () => currentLogs.filter(l => l.type === 'weight');
+        const burnOf        = dateStr => dayBurn(dateStr, { entries: workoutEntries, workoutOptionsById, exercisesById, exerciseLogs, weightLogs: weightLogs() });
+        const getActualTDEE = dateStr => burnOf(dateStr).tdee;
+        const currentWeight = () => weightOn(todayStr(), weightLogs());
+        // The active exercises a workout option uses, in its order.
+        const exercisesFor  = option => exerciseIdsOf(option, workoutOptions, exercises).map(id => exercisesById.get(id)).filter(e => e && !e.archived);
+        // Typical burn for an option: resting + its exercises at your latest numbers (or its typical extra if it has none).
+        const typicalBurn   = option => {
+            const exs = exercisesFor(option), w = currentWeight();
+            return baseTdee(w) + (exs.length ? exs.reduce((t, ex) => t + exerciseBurn(ex, prefill(ex, exerciseLogs), w), 0) : optionBurn(option));
+        };
         const shortDate = d => parseDateKey(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
         const calcDayTotals = dateStr => calcTotals(dateStr, currentEats, optionsById);
         const progressBar = (value, max, colorClass) =>
@@ -254,7 +264,8 @@
                     class="${field === 'weight' ? 'w-14' : 'w-11'} text-xs text-center border border-slate-200 rounded-md px-1 py-1 focus:outline-none focus:ring-1 focus:ring-emerald-400 disabled:bg-slate-50">`;
             };
             const sep = { sets: '', reps: '×', weight: '@', dur: '×', dist: '' };
-            const rows = activeExercises().map(ex => {
+            const weightLb = currentWeight();
+            const rows = exercisesFor(workoutOptionsById.get(liftForm.optionId)).map(ex => {
                 const vals = prefill(ex, exerciseLogs, today);
                 const fields = EXERCISE_KINDS[ex.kind].fields;
                 const skipped = liftSkips.has(ex.id);
@@ -266,7 +277,7 @@
                         ${detail}
                     </div>
                     <div class="flex items-center justify-between ml-[7.4rem]">
-                        <p class="text-[10px] text-slate-400">${skipped ? 'skipped today' : last ? `last: ${exerciseText(ex.kind, last)} · ${shortDate(last.date)}` : 'first time'}</p>
+                        <p class="text-[10px] text-slate-400">${skipped ? 'skipped today' : `${last ? `last: ${exerciseText(ex.kind, last)} · ${shortDate(last.date)}` : 'first time'} · ~${exerciseBurn(ex, vals, weightLb)} cal`}</p>
                         <button onclick="toggleSkip('${ex.id}')" class="text-[10px] font-semibold ${skipped ? 'text-emerald-600' : 'text-slate-400 hover:text-rose-500'}">${skipped ? 'Undo skip' : 'Skip'}</button>
                     </div>
                 </div>`;
@@ -372,13 +383,14 @@
             if (liftForm) {
                 (hour >= 17 ? active : future).push(renderLiftForm());
             } else if (workoutEntry) {
-                const isLift = workoutOptionsById.get(workoutEntry.optionId)?.lift;
+                const isLift = exercisesFor(workoutOptionsById.get(workoutEntry.optionId)).length > 0;
                 const lifted = exerciseLogs.filter(l => l.date === dateStr).length;
-                done.push(completedItem('Workout', `${workoutLabel(workoutEntry)}${isLift && lifted ? ` · ${lifted} exercises` : ''}`, true,
+                const burned = burnOf(dateStr).exercise;
+                done.push(completedItem('Workout', `${workoutLabel(workoutEntry)}${isLift && lifted ? ` · ${lifted} exercise${lifted === 1 ? '' : 's'}` : ''}${burned ? ` · ~${burned} cal` : ''}`, true,
                     isLift ? `editLift()` : `undoWorkout('${dateStr}')`, isLift ? 'Edit' : 'Undo'));
             } else {
                 const btns = workoutOptions.filter(o => !o.archived).map(o =>
-                    `<button onclick="${o.lift ? `openLiftForm('${o.id}')` : `logWorkout('${o.id}')`}" class="flex-1 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors">${escapeHtml(o.name)}</button>`).join('');
+                    `<button onclick="${exercisesFor(o).length ? `openLiftForm('${o.id}')` : `logWorkout('${o.id}')`}" class="flex-1 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors">${escapeHtml(o.name)}</button>`).join('');
                 (hour >= 17 ? active : future).push(`<div class="p-3 bg-white border border-slate-200 shadow-sm rounded-xl">
                     <p class="text-sm font-semibold text-slate-800 mb-2">Workout</p>
                     <div class="flex gap-2">${btns || '<p class="text-xs text-slate-400">No workout options yet.</p>'}</div>
@@ -514,30 +526,36 @@
             const field = (id, label, type, value, attrs = '') =>
                 `<label class="block"><span class="text-[11px] text-slate-500">${label}</span>
                     <input id="${id}" type="${type}" value="${value ?? ''}" ${attrs} class="w-full p-1.5 border border-slate-300 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"></label>`;
-            const kindSelect = `<label class="block"><span class="text-[11px] text-slate-500">Tracks</span>
-                <select id="wf_kind" class="w-full p-1.5 border border-slate-300 rounded-lg bg-white text-sm">${Object.entries(EXERCISE_KINDS).map(([k, v]) =>
-                    `<option value="${k}" ${(o?.kind ?? 'weight') === k ? 'selected' : ''}>${v.label} (${v.fields.map(x => FIELD_UNITS[x]).join(', ')})</option>`).join('')}</select></label>`;
+            const select = (id, label, options, selected, attrs = '') => `<label class="block"><span class="text-[11px] text-slate-500">${label}</span>
+                <select id="${id}" ${attrs} class="w-full p-1.5 border border-slate-300 rounded-lg bg-white text-sm">${options.map(([v, l]) =>
+                    `<option value="${v}" ${v === selected ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+            const kind = f.kind ?? o?.kind ?? 'weight';
+            const exerciseFields = `
+                ${select('wf_kind', 'Tracks', Object.entries(EXERCISE_KINDS).map(([k, v]) => [k, `${v.label} (${v.fields.map(x => FIELD_UNITS[x]).join(', ')})`]), kind, 'onchange="changeExerciseKind(this.value)"')}
+                ${select('wf_intensity', 'Effort (for calories burned)', intensitiesFor(kind).map(i => [i, INTENSITIES[i].label]), intensityOf({ kind, intensity: o?.intensity }))}`;
             return `<div class="p-3 bg-indigo-50 border border-indigo-200 rounded-xl space-y-2">
                 <p class="text-xs font-bold text-indigo-700 uppercase tracking-wide">${o ? `Edit ${escapeHtml(o.name)}` : isEx ? 'New exercise' : 'New workout'}</p>
                 ${field('wf_name', 'Name', 'text', escapeHtml(o?.name ?? ''))}
-                ${isEx ? kindSelect : field('wf_tdee', 'Calories burned that day', 'number', o?.tdee, 'min="0"')}
+                ${isEx ? exerciseFields : field('wf_burn', 'Typical extra calories (used when no exercises are logged)', 'number', o ? optionBurn(o) : '', 'min="0"')}
                 ${field('wf_note', 'Note', 'text', escapeHtml(o?.note ?? ''), 'placeholder="optional"')}
-                ${isEx ? '' : `<label class="flex items-center gap-2 text-xs text-slate-600"><input id="wf_lift" type="checkbox" ${o?.lift ? 'checked' : ''}> Includes the lift (opens the exercise form)</label>`}
-                ${o && !isEx ? `<p class="text-[11px] text-slate-400">Changes apply to every day you logged it.</p>` : ''}
+                ${o ? `<p class="text-[11px] text-slate-400">Changes apply to every day you logged it.</p>` : ''}
                 <div class="flex gap-2 pt-1">
                     <button onclick="submitWorkoutForm()" class="flex-1 py-1.5 bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-semibold rounded-lg">Save</button>
                     <button onclick="closeWorkoutForm()" class="flex-1 py-1.5 border border-slate-200 text-slate-500 text-xs rounded-lg hover:bg-slate-100">Cancel</button>
                 </div>
             </div>`;
         }
+        // Effort choices depend on the kind (distance has paces), so switching kind redraws the form.
+        window.changeExerciseKind = kind => { if (workoutForm) { workoutForm.kind = kind; renderPlanWorkouts(); } };
 
         function renderPlanWorkouts() {
             const el = document.getElementById('plan-workouts');
             if (!el) return;
+            const weightLb = currentWeight();
             const btn = (onclick, label, hover = 'hover:text-indigo-600') => `<button onclick="${onclick}" class="text-[11px] text-slate-400 ${hover} transition-colors">${label}</button>`;
             const formFor = (type, id) => workoutForm?.type === type && workoutForm.editId === id ? `<div class="mt-2">${workoutFormHtml()}</div>` : '';
-            const addBtn = (type, label) => workoutForm?.type === type && !workoutForm.editId ? workoutFormHtml()
-                : `<button onclick="openWorkoutForm('${type}')" class="w-full py-2 border-2 border-dashed border-slate-200 rounded-xl text-xs font-semibold text-slate-500 hover:text-indigo-600 hover:border-indigo-300">${label}</button>`;
+            const addBtn = (type, label, optionId = '') => workoutForm?.type === type && !workoutForm.editId && (workoutForm.optionId ?? '') === optionId ? workoutFormHtml()
+                : `<button onclick="openWorkoutForm('${type}',null,'${optionId}')" class="w-full py-2 border-2 border-dashed border-slate-200 rounded-xl text-xs font-semibold text-slate-500 hover:text-indigo-600 hover:border-indigo-300">${label}</button>`;
 
             const exerciseRow = ex => {
                 const now = prefill(ex, exerciseLogs);
@@ -549,7 +567,7 @@
                 return `<div>
                     <div class="flex items-start justify-between gap-3">
                         <div class="min-w-0">
-                            <p class="text-xs text-slate-700">${escapeHtml(ex.name)} <span class="text-slate-500">· ${exerciseText(ex.kind, now) === 'done' ? 'not set yet' : exerciseText(ex.kind, now)}${ex.kind === 'weight' && now.weight == null ? ' · no weight yet' : ''}</span></p>
+                            <p class="text-xs text-slate-700">${escapeHtml(ex.name)} <span class="text-slate-500">· ${exerciseText(ex.kind, now) === 'done' ? 'not set yet' : exerciseText(ex.kind, now)}${ex.kind === 'weight' && now.weight == null ? ' · no weight yet' : ''} · ~${exerciseBurn(ex, now, weightLb)} cal</span></p>
                             ${ex.note ? `<p class="text-[11px] text-slate-400">${escapeHtml(ex.note)}</p>` : ''}
                         </div>
                         <div class="flex gap-2 shrink-0 pt-0.5">
@@ -561,30 +579,31 @@
                 </div>`;
             };
 
-            const cards = workoutOptions.filter(o => !o.archived).sort((a, b) => b.tdee - a.tdee).map(o => `
-                <div class="${o.lift ? 'bg-indigo-50 border-indigo-100' : 'bg-slate-50 border-slate-100'} border rounded-lg p-3">
+            const cards = workoutOptions.filter(o => !o.archived).map(o => ({ o, burn: typicalBurn(o), exs: exercisesFor(o) })).sort((a, b) => b.burn - a.burn).map(({ o, burn, exs }) => `
+                <div class="${exs.length ? 'bg-indigo-50 border-indigo-100' : 'bg-slate-50 border-slate-100'} border rounded-lg p-3">
                     <div class="flex justify-between items-baseline gap-2">
-                        <p class="text-xs font-bold ${o.lift ? 'text-indigo-700' : 'text-slate-600'} uppercase tracking-wider">${escapeHtml(o.name)}</p>
+                        <p class="text-xs font-bold ${exs.length ? 'text-indigo-700' : 'text-slate-600'} uppercase tracking-wider">${escapeHtml(o.name)}</p>
                         <div class="flex items-baseline gap-2 shrink-0">
-                            <span class="text-xs font-semibold ${o.lift ? 'text-indigo-500' : 'text-slate-500'}">~${o.tdee.toLocaleString('en-US')} cal burned</span>
+                            <span class="text-xs font-semibold ${exs.length ? 'text-indigo-500' : 'text-slate-500'}">~${burn.toLocaleString('en-US')} cal burned</span>
                             ${btn(`openWorkoutForm('workout','${o.id}')`, 'Edit')}
                             ${btn(`archiveWorkoutThing('workout_options','${o.id}',true)`, 'Archive', 'hover:text-rose-500')}
                         </div>
                     </div>
                     ${o.note ? `<p class="text-xs text-slate-600 mt-1">${escapeHtml(o.note)}</p>` : ''}
                     ${formFor('workout', o.id)}
-                    ${o.lift ? `<div class="mt-2 space-y-2">${activeExercises().map(exerciseRow).join('')}${addBtn('exercise', '+ Add exercise')}</div>` : ''}
+                    <div class="mt-2 space-y-2">${exs.map(exerciseRow).join('')}${addBtn('exercise', '+ Add exercise', o.id)}</div>
                 </div>`).join('');
 
             const archived = [...workoutOptions.filter(o => o.archived).map(o => ['workout_options', o]), ...exercises.filter(e => e.archived).map(e => ['exercises', e])];
             const archivedHtml = archived.length ? `<p class="text-[11px] text-slate-400">Archived: ${archived.map(([col, x]) =>
                 `${escapeHtml(x.name)} ${btn(`archiveWorkoutThing('${col}','${x.id}',false)`, '(restore)', 'hover:text-emerald-600')}`).join(', ')}</p>` : '';
+            const basis = `<p class="text-[11px] text-slate-400">Burn = resting ~${baseTdee(weightLb).toLocaleString('en-US')} cal at ${weightLb} lb + each exercise from your latest numbers. Logged days use what you actually did.</p>`;
 
-            preserveInputs(el, () => { el.innerHTML = cards + addBtn('workout', '+ Add workout') + archivedHtml; });
+            preserveInputs(el, () => { el.innerHTML = cards + addBtn('workout', '+ Add workout') + archivedHtml + basis; });
         }
 
         const rerenderWorkouts = () => { renderPlanWorkouts(); renderTodayTab(); };
-        window.openWorkoutForm  = (type, editId) => { workoutForm = { type, editId }; rerenderWorkouts(); };
+        window.openWorkoutForm  = (type, editId, optionId) => { workoutForm = { type, editId: editId || undefined, optionId: optionId || undefined }; rerenderWorkouts(); };
         window.closeWorkoutForm = () => { workoutForm = null; rerenderWorkouts(); };
         window.archiveWorkoutThing = (col, id, archived) => currentUser && dbOp(() => setDoc(doc(db, col, id), { archived }, { merge: true }));
 
@@ -601,16 +620,26 @@
             const existing = f.editId ? list.find(x => x.id === f.editId) : null;
             let data;
             if (isEx) {
-                data = { name, kind: val('wf_kind') || 'weight', note: val('wf_note'), order: existing?.order ?? Math.max(-1, ...exercises.map(e => e.order)) + 1, start: existing?.start ?? {}, archived: existing?.archived ?? false };
+                const kind = val('wf_kind') || 'weight';
+                data = { name, kind, intensity: intensityOf({ kind, intensity: val('wf_intensity') }), note: val('wf_note'),
+                         order: existing?.order ?? Math.max(-1, ...exercises.map(e => e.order)) + 1, start: existing?.start ?? {}, archived: existing?.archived ?? false };
             } else {
-                const tdee = parseFloat(val('wf_tdee'));
-                if (!isFinite(tdee) || tdee <= 0) return showToast('Enter the calories burned that day.');
-                data = { name, tdee, note: val('wf_note'), lift: !!document.getElementById('wf_lift')?.checked, archived: existing?.archived ?? false };
+                const burn = parseFloat(val('wf_burn') || '0');
+                if (!isFinite(burn) || burn < 0) return showToast('Enter the typical extra calories (0 for none).');
+                data = { name, burn, note: val('wf_note'), exerciseIds: existing ? exerciseIdsOf(existing, workoutOptions, exercises) : [], archived: existing?.archived ?? false };
             }
             data = { ...data, userId: currentUser.uid, timestamp: serverTimestamp() };
             let id = f.editId ?? `${currentUser.uid}_${isEx ? 'ex' : 'wopt'}_${slugify(name)}`;
             if (!f.editId && list.some(x => x.id === id)) id += `-${Date.now().toString(36)}`;
-            const ok = await dbOp(async () => { validateWrite(col, data); await setDoc(doc(db, col, id), data); });
+            const owner = isEx && !f.editId && f.optionId ? workoutOptionsById.get(f.optionId) : null;
+            const ok = await dbOp(async () => {
+                validateWrite(col, data);
+                const batch = writeBatch(db);
+                batch.set(doc(db, col, id), data);
+                // A new exercise added under a workout joins that workout's list.
+                if (owner) batch.set(doc(db, 'workout_options', owner.id), { exerciseIds: [...exerciseIdsOf(owner, workoutOptions, exercises), id] }, { merge: true });
+                await batch.commit();
+            });
             if (!ok) return;
             workoutForm = null;
             showToast(`${f.editId ? 'Updated' : 'Added'} ${name}`);
@@ -645,8 +674,9 @@
                 for (const f of Object.keys(FIELD_UNITS)) if (l[f] != null) liftFormValues[`${l.exerciseId}_${f}`] = l[f];
             }
             // Exercises not logged today were skipped.
-            liftSkips = new Set(activeExercises().filter(ex => !exerciseLogs.some(l => l.date === date && l.exerciseId === ex.id)).map(ex => ex.id));
-            liftForm = { optionId: findWorkout(date)?.optionId };
+            const optionId = findWorkout(date)?.optionId;
+            liftSkips = new Set(exercisesFor(workoutOptionsById.get(optionId)).filter(ex => !exerciseLogs.some(l => l.date === date && l.exerciseId === ex.id)).map(ex => ex.id));
+            liftForm = { optionId };
             renderTodayTab();
         };
 
@@ -659,7 +689,7 @@
                 const entry = { optionId: liftForm.optionId, date, userId: currentUser.uid, timestamp: serverTimestamp() };
                 validateWrite('workout_entries', entry);
                 batch.set(doc(db, 'workout_entries', workoutEntryId(currentUser.uid, date)), entry);
-                for (const ex of activeExercises()) {
+                for (const ex of exercisesFor(workoutOptionsById.get(liftForm.optionId))) {
                     const values = Object.fromEntries(EXERCISE_KINDS[ex.kind].fields.map(f => [f, read(ex, f)]).filter(([, v]) => v != null));
                     const ref = doc(db, 'exercise_logs', exerciseLogId(ex.id, date));
                     if (liftSkips.has(ex.id) || !Object.keys(values).length) { batch.delete(ref); continue; }
@@ -811,6 +841,8 @@
             let workoutOptionDocs = [], entryDocs = [], exerciseDocs = [], exerciseLogDocs = [];
             let converted = null;          // null until meal_options has loaded, then true/false
             let workoutsConverted = null;  // same for workout_options
+            let burnUpgraded = null;
+            let exercisesLoaded = false;
             const refresh = () => {
                 currentLogs = [...dietLogs, ...legacyDietLogs, ...sleepLogs, ...weightLogs]
                     .sort((a, b) => getMillis(b.timestamp) - getMillis(a.timestamp));
@@ -869,19 +901,22 @@
             const normDoc = (d, type) => normalizeLog({ id: d.id, ...d.data() }, type);
             const migrationId = `${uid}_migration_v2`;
             const workoutMigrationId = `${uid}_workouts_migration_v1`;
+            const burnUpgradeId      = `${uid}_workouts_migration_v2`;   // burn from exercises
             unsubscribers.push(onSnapshot(q('diet_breaks'),    s => { dietLogs         = s.docs.map(d => normDoc(d, 'diet')); refresh(); }));
             // The original app kept some diet breaks in workout_logs; only those are still read from it.
             unsubscribers.push(onSnapshot(q('workout_logs'),   s => { legacyDietLogs   = s.docs.filter(d => d.data().type === 'diet').map(d => normDoc(d, 'diet')); refresh(); }));
             unsubscribers.push(onSnapshot(q('sleep_logs'),     s => { sleepLogs        = s.docs.map(d => normDoc(d, 'sleep')); refresh(); }));
             unsubscribers.push(onSnapshot(q('weight_logs'),    s => { weightLogs       = s.docs.map(d => normDoc(d, 'weight')); refresh(); }));
             unsubscribers.push(onSnapshot(q('workout_entries'), s => { entryDocs       = s.docs.map(d => normDoc(d)); refresh(); }));
-            unsubscribers.push(onSnapshot(q('exercises'),       s => { exerciseDocs    = s.docs.map(d => ({ id: d.id, ...d.data() })); refresh(); }));
+            unsubscribers.push(onSnapshot(q('exercises'),       s => { exerciseDocs    = s.docs.map(d => ({ id: d.id, ...d.data() })); exercisesLoaded = true; refresh(); upgradeBurnOnce(); }));
             unsubscribers.push(onSnapshot(q('exercise_logs'),   s => { exerciseLogDocs = s.docs.map(d => normDoc(d)); refresh(); }));
             unsubscribers.push(onSnapshot(q('workout_options'), s => {
                 workoutOptionDocs = s.docs.map(d => ({ id: d.id, ...d.data() }));
                 workoutsConverted = workoutOptionDocs.some(d => d.id === workoutMigrationId);
+                burnUpgraded      = workoutOptionDocs.some(d => d.id === burnUpgradeId);
                 refresh();
                 convertWorkoutsOnce();
+                upgradeBurnOnce();
             }));
             unsubscribers.push(onSnapshot(q('eat_logs'),       s => { eatLogs          = s.docs.map(d => normDoc(d)); refresh(); }));
             unsubscribers.push(onSnapshot(q('meal_options'),   s => {
@@ -941,8 +976,8 @@
                     const put = (col, id, data) => { validateWrite(col, data); return b => b.set(doc(db, col, id), data); };
                     const stamp = { userId: uid, timestamp: serverTimestamp() };
                     const ops = [
-                        ...r.workoutOptions.map(o => put('workout_options', o.id, { name: o.name, tdee: o.tdee, lift: o.lift, note: o.note, archived: o.archived, ...stamp })),
-                        ...r.exercises.map(e => put('exercises', e.id, { name: e.name, kind: e.kind, order: e.order, start: e.start, note: e.note, archived: e.archived, ...stamp })),
+                        ...r.workoutOptions.map(o => put('workout_options', o.id, { name: o.name, burn: o.burn, exerciseIds: o.exerciseIds, note: o.note, archived: o.archived, ...stamp })),
+                        ...r.exercises.map(e => put('exercises', e.id, { name: e.name, kind: e.kind, intensity: e.intensity, order: e.order, start: e.start, note: e.note, archived: e.archived, ...stamp })),
                         ...r.entries.map(e => put('workout_entries', e.id, { optionId: e.optionId, date: e.date, userId: uid, timestamp: e.timestamp ?? serverTimestamp() })),
                         ...r.exerciseLogs.map(({ id, timestamp, ...l }) => put('exercise_logs', id, { ...l, userId: uid, timestamp: timestamp ?? serverTimestamp() })),
                     ];
@@ -952,10 +987,29 @@
                         await batch.commit();
                     }
                     await setDoc(doc(db, 'workout_options', workoutMigrationId), { kind: 'migration', entries: r.entries.length, exerciseLogs: r.exerciseLogs.length, userId: uid, timestamp: serverTimestamp() });
+                    await setDoc(doc(db, 'workout_options', burnUpgradeId), { kind: 'migration', userId: uid, timestamp: serverTimestamp() });
                     total = r.entries.length;
                 });
                 if (ok && total) showToast(`Moved ${total} past workout days to the new format`);
                 if (!ok) convertingWorkouts = false;
+            }
+
+            // One time only, for data converted before burn was calculated from exercises (adds Jog to Cardio, effort levels).
+            let upgradingBurn = false;
+            async function upgradeBurnOnce() {
+                if (upgradingBurn || !exercisesLoaded || workoutsConverted !== true || burnUpgraded !== false) return;
+                upgradingBurn = true;
+                const ok = await dbOp(async () => {
+                    const options = workoutOptionDocs.filter(d => typeof d.name === 'string' && !d.kind);
+                    const { newExercises, exerciseUpdates, optionUpdates } = upgradeWorkouts({ uid, workoutOptions: options, exercises: exerciseDocs });
+                    const batch = writeBatch(db);
+                    for (const { id, ...e } of newExercises) { const data = { ...e, userId: uid, timestamp: serverTimestamp() }; validateWrite('exercises', data); batch.set(doc(db, 'exercises', id), data); }
+                    for (const { id, ...u } of exerciseUpdates) batch.set(doc(db, 'exercises', id), u, { merge: true });
+                    for (const { id, ...u } of optionUpdates) batch.set(doc(db, 'workout_options', id), u, { merge: true });
+                    batch.set(doc(db, 'workout_options', burnUpgradeId), { kind: 'migration', userId: uid, timestamp: serverTimestamp() });
+                    await batch.commit();
+                });
+                if (!ok) upgradingBurn = false;
             }
         }
 
@@ -1170,7 +1224,9 @@
             document.getElementById('dayModalTitle').textContent =
                 new Date(year, month, day).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 
-            const tdee = getActualTDEE(dateStr);
+            const burn = burnOf(dateStr);
+            const tdee = burn.tdee;
+            const dayWeight = weightOn(dateStr, weightLogs());
             const rows = [];
             const inDay = log => log.date === dateStr;
 
@@ -1222,7 +1278,7 @@
                     .sort((a, b) => (exercisesById.get(a.exerciseId)?.order ?? 99) - (exercisesById.get(b.exerciseId)?.order ?? 99))
                     .forEach(l => {
                         const ex = exercisesById.get(l.exerciseId);
-                        addRow(escapeHtml(ex?.name ?? 'Exercise'), exerciseText(ex?.kind, l), true);
+                        addRow(escapeHtml(ex?.name ?? 'Exercise'), `${exerciseText(ex?.kind, l)} · ~${exerciseBurn(ex, l, dayWeight)} cal`, true);
                     });
             } else {
                 const btns = workoutOptions.filter(o => !o.archived).map(o =>
@@ -1268,7 +1324,7 @@
                             </div>
                             <div class="flex justify-between text-xs text-slate-500 mb-1.5">
                                 <span>Consumed <span class="font-semibold text-slate-700">${calsIn}</span></span>
-                                <span>Burned <span class="font-semibold text-slate-700">${tdee}</span></span>
+                                <span>Burned <span class="font-semibold text-slate-700">${tdee}</span> <span class="text-[10px] text-slate-400">(${burn.base} resting${burn.exercise ? ` + ${burn.exercise} ${burn.estimated ? 'typical workout' : 'exercise'}` : ''})</span></span>
                             </div>
                             <div class="w-full bg-slate-200 rounded-full h-2">
                                 <div class="${barColor} h-2 rounded-full transition-all" style="width:${barPct}%"></div>

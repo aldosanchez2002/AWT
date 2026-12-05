@@ -146,34 +146,36 @@ const MEAL_SLOT = { Breakfast: 'Breakfast', Lunch: 'Lunch', Dinner: 'Dinner' };
 // older version, one doc per exercise ticked off ({ type: 'workout_check', exerciseId, done }).
 // `workouts` / `workout_logs` are the original app's sessions ({ exercises: [{ name, weight, reps } | { name, value, unit }] }).
 const WORKOUT_SEEDS = {
-    lift_walk: { key: 'lift-walk', name: 'Lift + Walk', tdee: 2850, lift: true,  note: 'The lift below, then a 2-mile walk' },
-    walk:      { key: 'cardio',    name: 'Cardio',      tdee: 2750, lift: false, note: '2-mile jog (swap for a walk if shins/knees are sore)' },
-    rest:      { key: 'rest',      name: 'Rest',        tdee: 2470, lift: false, note: 'Easy walk or full rest' },
+    lift_walk: { key: 'lift-walk', name: 'Lift + Walk', burn: 380, exercises: ['squats', 'pushups', 'planks', 'dumbbell-row', 'overhead-press', 'walk'], note: 'The lift, then a 2-mile walk' },
+    walk:      { key: 'cardio',    name: 'Cardio',      burn: 280, exercises: ['jog'], note: 'Swap the jog for a walk if shins/knees are sore' },
+    rest:      { key: 'rest',      name: 'Rest',        burn: 0,   exercises: [], note: 'Easy walk or full rest' },
 };
 const EXERCISE_SEEDS = [
-    { key: 'squats',         name: 'Squats',         kind: 'weight',   start: { sets: 3, reps: 12, weight: 50 }, old: ['squats'],        note: 'Add 5–10 lb when all reps feel easy' },
-    { key: 'pushups',        name: 'Pushups',        kind: 'reps',     start: { sets: 3, reps: 10 },            old: ['pushups'],       note: 'Add reps each week' },
-    { key: 'planks',         name: 'Planks',         kind: 'time',     start: { sets: 3, dur: 1 },              old: ['planks'],        note: 'Add 5–10 sec each week' },
-    { key: 'dumbbell-row',   name: 'Dumbbell row',   kind: 'weight',   start: { sets: 3, reps: 12 },            old: ['dumbbellRow'],   note: 'Weight per dumbbell. Add 5 lb when all reps feel easy' },
-    { key: 'overhead-press', name: 'Overhead press', kind: 'weight',   start: { sets: 3, reps: 12 },            old: ['overheadPress'], note: 'Weight per dumbbell. Add 5 lb when all reps feel easy' },
-    { key: 'walk',           name: 'Walk',           kind: 'distance', start: { dist: 2 },                      old: ['walk', 'running'], note: 'After lifting' },
+    { key: 'squats',         name: 'Squats',         kind: 'weight',   intensity: 'moderate', start: { sets: 3, reps: 12, weight: 50 }, old: ['squats'],        note: 'Add 5–10 lb when all reps feel easy' },
+    { key: 'pushups',        name: 'Pushups',        kind: 'reps',     intensity: 'light',    start: { sets: 3, reps: 10 },            old: ['pushups'],       note: 'Add reps each week' },
+    { key: 'planks',         name: 'Planks',         kind: 'time',     intensity: 'light',    start: { sets: 3, dur: 1 },              old: ['planks'],        note: 'Add 5–10 sec each week' },
+    { key: 'dumbbell-row',   name: 'Dumbbell row',   kind: 'weight',   intensity: 'moderate', start: { sets: 3, reps: 12 },            old: ['dumbbellRow'],   note: 'Weight per dumbbell. Add 5 lb when all reps feel easy' },
+    { key: 'overhead-press', name: 'Overhead press', kind: 'weight',   intensity: 'moderate', start: { sets: 3, reps: 12 },            old: ['overheadPress'], note: 'Weight per dumbbell. Add 5 lb when all reps feel easy' },
+    { key: 'walk',           name: 'Walk',           kind: 'distance', intensity: 'walk',     start: { dist: 2 },                      old: ['walk'],          note: 'After lifting' },
+    { key: 'jog',            name: 'Jog',            kind: 'distance', intensity: 'jog',      start: { dist: 2 },                      old: ['running'],       note: '' },
 ];
 const RETIRED_EXERCISES = [
     { key: 'romanian-deadlift', name: 'Romanian deadlift', kind: 'weight', start: { sets: 3, reps: 12 }, old: ['romanianDeadlift'] },
 ];
 
 export function convertWorkouts({ uid, checks = [], legacy = [] }) {
-    const workoutOptions = Object.values(WORKOUT_SEEDS).map(w => ({ id: `${uid}_wopt_${w.key}`, name: w.name, tdee: w.tdee, lift: w.lift, note: w.note, archived: false }));
+    const workoutOptions = Object.values(WORKOUT_SEEDS).map(w => ({ id: `${uid}_wopt_${w.key}`, name: w.name, burn: w.burn, exerciseIds: w.exercises.map(k => `${uid}_ex_${k}`), note: w.note, archived: false }));
     const optionId = type => `${uid}_wopt_${WORKOUT_SEEDS[type].key}`;
 
     const exercises = new Map();
-    const addExercise = (e, order, archived) => exercises.set(e.key, { id: `${uid}_ex_${e.key}`, name: e.name, kind: e.kind, order, start: e.start, note: e.note ?? '', archived });
+    const addExercise = (e, order, archived) => exercises.set(e.key, { id: `${uid}_ex_${e.key}`, name: e.name, kind: e.kind, intensity: e.intensity ?? null, order, start: e.start, note: e.note ?? '', archived });
     EXERCISE_SEEDS.forEach((e, i) => addExercise(e, i, false));
     const byOldId = new Map([...EXERCISE_SEEDS, ...RETIRED_EXERCISES].flatMap(e => e.old.map(o => [o.toLowerCase(), e])));
     const byName  = new Map([...EXERCISE_SEEDS, ...RETIRED_EXERCISES].map(e => [e.name.toLowerCase(), e]));
     // Finds (or creates, archived) the exercise an old record refers to.
     const exerciseFor = (oldId, name, kind) => {
-        const seed = byOldId.get(String(oldId ?? '').toLowerCase()) ?? byName.get(String(name ?? '').toLowerCase());
+        // The name wins: the old app used the id 'running' for both the lift-day Walk and the cardio Jog.
+        const seed = byName.get(String(name ?? '').toLowerCase()) ?? byOldId.get(String(oldId ?? '').toLowerCase());
         const e = seed ?? { key: slugify(name || oldId || 'exercise'), name: name || oldId || 'Exercise', kind, start: {} };
         if (!exercises.has(e.key)) addExercise(e, exercises.size, true);
         return exercises.get(e.key);
@@ -228,4 +230,30 @@ export function convertWorkouts({ uid, checks = [], legacy = [] }) {
     }
 
     return { workoutOptions, entries: [...entries.values()], exercises: [...exercises.values()], exerciseLogs: [...logs.values()] };
+}
+
+// Brings workout data converted before burn was calculated up to date: options get `burn` and `exerciseIds`
+// (Cardio gets a Jog exercise), exercises get an `intensity`. Returns only the docs that need writing.
+export function upgradeWorkouts({ uid, workoutOptions = [], exercises = [] }) {
+    const seedFor = key => EXERCISE_SEEDS.find(e => e.key === key);
+    const newExercises = [];
+    const jogId = `${uid}_ex_jog`;
+    if (!exercises.some(e => e.id === jogId)) {
+        const jog = seedFor('jog');
+        newExercises.push({ id: jogId, name: jog.name, kind: jog.kind, intensity: jog.intensity, order: Math.max(-1, ...exercises.map(e => e.order ?? 0)) + 1, start: jog.start, note: jog.note, archived: false });
+    }
+    const exerciseUpdates = exercises.filter(e => !e.intensity).map(e => {
+        const seed = EXERCISE_SEEDS.find(s => e.id === `${uid}_ex_${s.key}`);
+        return { id: e.id, intensity: seed?.intensity ?? (e.kind === 'distance' ? 'walk' : e.kind === 'weight' ? 'moderate' : 'light') };
+    });
+    const all = [...exercises, ...newExercises];
+    const optionUpdates = workoutOptions.filter(o => !Array.isArray(o.exerciseIds) || o.burn == null).map(o => {
+        const isCardio = o.id === `${uid}_wopt_cardio`;
+        const exerciseIds = Array.isArray(o.exerciseIds) ? o.exerciseIds
+            : isCardio ? [jogId]
+            : o.lift ? all.filter(e => e.id !== jogId && !e.archived).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map(e => e.id)
+            : [];
+        return { id: o.id, exerciseIds, burn: o.burn ?? (o.tdee != null ? Math.max(0, o.tdee - 2470) : 0) };
+    });
+    return { newExercises, exerciseUpdates, optionUpdates };
 }

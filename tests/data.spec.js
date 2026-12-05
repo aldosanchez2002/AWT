@@ -4,6 +4,7 @@
  */
 import { test, expect } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
+import { baseTdee, exerciseBurn } from '../js/logic.js';
 
 const UID = 'aldo_awt_owner';
 const fixture = name => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
@@ -206,9 +207,10 @@ test('Plan tab shows workouts with their burn and the lift exercises', async ({ 
     await workoutsConverted(page);
     await page.locator('#tab-btn-plan').click();
     const w = page.locator('#plan-workouts');
-    await expect(w.getByText('~2,850 cal burned')).toBeVisible();
-    await expect(w.getByText('~2,750 cal burned')).toBeVisible();
-    await expect(w.getByText('~2,470 cal burned')).toBeVisible();
+    // resting 2,472 at 230 lb + each exercise at its starting numbers
+    await expect(w.getByText('~2,786 cal burned')).toBeVisible();   // Lift + Walk
+    await expect(w.getByText('~2,777 cal burned')).toBeVisible();   // Cardio (2-mile jog)
+    await expect(w.getByText('~2,472 cal burned')).toBeVisible();   // Rest
     for (const n of ['Squats', 'Pushups', 'Planks', 'Dumbbell row', 'Overhead press', 'Walk']) await expect(w.getByText(n, { exact: false }).first()).toBeVisible();
     await expect(w).toContainText('Dumbbell row · 3×12 · no weight yet');
     await expect(w).toContainText('Squats · 3×12 @ 50 lb');
@@ -236,7 +238,11 @@ test('logging a lift stores each exercise; editing overwrites today and keeps ol
     await page.getByRole('button', { name: 'Log Workout' }).click();
     await expect(page.locator('#completed-list')).toContainText('Lift + Walk · 6 exercises');
     await card(page, 'Lunch').getByRole('button', { name: '✓ Chicken salad' }).click();
-    await expect(page.locator('#today-stats')).toContainText('/ 2850');
+    const ex = (kind, intensity, v) => exerciseBurn({ kind, intensity }, v, 230);
+    const burned = ex('weight', 'moderate', { sets: 3, reps: 12, weight: 60 }) + ex('reps', 'light', { sets: 3, reps: 10 }) + ex('time', 'light', { sets: 3, dur: 1 })
+        + ex('weight', 'moderate', { sets: 3, reps: 12, weight: 25 }) + ex('weight', 'moderate', { sets: 3, reps: 12, weight: 20 }) + ex('distance', 'walk', { dist: 2 });
+    await expect(page.locator('#today-stats')).toContainText(`/ ${baseTdee(230) + burned}`);
+    await expect(page.locator('#completed-list')).toContainText(`~${burned} cal`);
 
     const todays = async () => Object.values(await docs(page, 'exercise_logs')).filter(l => l.date === '2026-12-05');
     expect((await todays()).find(l => l.exerciseId.endsWith('_ex_dumbbell-row'))).toMatchObject({ sets: 3, reps: 12, weight: 25 });
@@ -257,14 +263,28 @@ test('logging a lift stores each exercise; editing overwrites today and keeps ol
     await expect(page.locator('#plan-workouts')).toContainText('Dec 3 · 3×12 @ 55 lb');
 });
 
-test('a non-lift workout sets the day’s burn; undo removes it', async ({ page }) => {
+test('cardio logs the jog distance and its burn; undo removes it', async ({ page }) => {
     await openApp(page);
     await workoutsConverted(page);
     await page.getByRole('button', { name: 'Cardio' }).click();
-    await expect(page.locator('#completed-list')).toContainText('Cardio');
+    await page.fill('[id$="_ex_jog_dist"]', '3');
+    await page.getByRole('button', { name: 'Log Workout' }).click();
+    const jog3 = exerciseBurn({ kind: 'distance', intensity: 'jog' }, { dist: 3 }, 230);
+    await expect(page.locator('#completed-list')).toContainText(`Cardio · 1 exercise · ~${jog3} cal`);
     expect(Object.values(await docs(page, 'workout_entries'))).toHaveLength(1);
-    await page.locator('#completed-list > div', { hasText: 'Workout' }).getByRole('button', { name: 'Undo' }).click();
+    await page.locator('#completed-list > div', { hasText: 'Workout' }).getByRole('button', { name: 'Edit' }).click();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await page.evaluate(() => window.undoWorkout('2026-12-05'));
     await expect.poll(async () => Object.keys(await docs(page, 'workout_entries')).length).toBe(0);
+    await expect.poll(async () => Object.keys(await docs(page, 'exercise_logs')).length).toBe(0);
+});
+
+test('a rest day burns the resting amount, which follows your latest weigh-in', async ({ page }) => {
+    await openApp(page, { weight_logs: { w: { weight: 220, date: '2026-12-04', userId: UID, timestamp: '2026-12-04T07:00:00' } } });
+    await workoutsConverted(page);
+    await page.getByRole('button', { name: 'Rest' }).click();
+    await card(page, 'Lunch').getByRole('button', { name: '✓ Chicken salad' }).click();
+    await expect(page.locator('#today-stats')).toContainText(`/ ${baseTdee(220)}`);
 });
 
 test('past days show their exercises and can get a workout logged', async ({ page }) => {
@@ -285,9 +305,10 @@ test('adding an exercise puts it in the lift form', async ({ page }) => {
     await openApp(page);
     await workoutsConverted(page);
     await page.locator('#tab-btn-plan').click();
-    await page.getByRole('button', { name: '+ Add exercise' }).click();
+    await page.locator(`#plan-workouts button[onclick*="_wopt_lift-walk"]`, { hasText: '+ Add exercise' }).click();
     await page.fill('#wf_name', 'Romanian deadlift');
     await page.selectOption('#wf_kind', 'weight');
+    await page.selectOption('#wf_intensity', 'hard');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.locator('#plan-workouts')).toContainText('Romanian deadlift');
     await page.locator('#tab-btn-today').click();
@@ -315,4 +336,29 @@ test('skipped exercises are not logged and show as skipped when editing', async 
     await expect(page.locator('[id$="_ex_walk_dist"]')).toHaveValue('2');   // last time's distance
     await page.getByRole('button', { name: 'Log Workout' }).click();
     await expect(page.locator('#completed-list')).toContainText('Lift + Walk · 5 exercises');
+});
+
+test('workouts converted before burn was calculated get upgraded once', async ({ page }) => {
+    const id = k => `${UID}_${k}`;
+    await openApp(page, {
+        workout_options: {
+            [id('wopt_lift-walk')]: { name: 'Lift + Walk', tdee: 2850, lift: true, archived: false, userId: UID },
+            [id('wopt_cardio')]:    { name: 'Cardio', tdee: 2750, lift: false, archived: false, userId: UID },
+            [id('wopt_rest')]:      { name: 'Rest', tdee: 2470, lift: false, archived: false, userId: UID },
+            [id('workouts_migration_v1')]: { kind: 'migration', userId: UID },
+        },
+        exercises: {
+            [id('ex_squats')]: { name: 'Squats', kind: 'weight', order: 0, start: { sets: 3, reps: 12, weight: 50 }, archived: false, userId: UID },
+            [id('ex_walk')]:   { name: 'Walk', kind: 'distance', order: 5, start: { dist: 2 }, archived: false, userId: UID },
+        },
+    });
+    await expect.poll(async () => Object.keys(await docs(page, 'workout_options')).includes(id('workouts_migration_v2'))).toBe(true);
+    const opts = await docs(page, 'workout_options');
+    expect(opts[id('wopt_lift-walk')]).toMatchObject({ name: 'Lift + Walk', burn: 380, exerciseIds: [id('ex_squats'), id('ex_walk')] });
+    expect(opts[id('wopt_cardio')]).toMatchObject({ name: 'Cardio', burn: 280, exerciseIds: [id('ex_jog')] });
+    const exs = await docs(page, 'exercises');
+    expect(exs[id('ex_jog')]).toMatchObject({ name: 'Jog', kind: 'distance', intensity: 'jog' });
+    expect(exs[id('ex_squats')]).toMatchObject({ name: 'Squats', intensity: 'moderate' });
+    await page.getByRole('button', { name: 'Cardio' }).click();
+    await expect(page.locator('[id$="_ex_jog_dist"]')).toHaveValue('2');
 });

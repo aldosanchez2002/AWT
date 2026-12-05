@@ -5,13 +5,14 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    PROTEIN_TARGET, BASE_TDEE, SLOT_NAMES,
+    PROTEIN_TARGET, SLOT_NAMES,
     dateKey, ymd, padDate, normalizeLog, calcDayTotals,
-    tdeeForDay, exerciseHistory, lastSession, prefill, exerciseText, exerciseLogId,
+    exerciseHistory, lastSession, prefill, exerciseText, exerciseLogId,
+    baseTdee, exerciseBurn, dayBurn, weightOn, exerciseIdsOf, optionBurn, intensityOf,
     meetsProteinTarget, fmtNet, average, validateWrite,
     isEligible, macrosOf, indexById, optionsForSlot, searchOptions, uniqueOptionName, planRange, optionDocId,
 } from '../js/logic.js';
-import { convertHistory, convertWorkouts } from '../js/convert.js';
+import { convertHistory, convertWorkouts, upgradeWorkouts } from '../js/convert.js';
 
 const D = '2026-12-02';
 
@@ -298,20 +299,71 @@ describe('convertHistory', () => {
     });
 });
 
-describe('workouts', () => {
-    const opts = new Map([['lift', { id: 'lift', tdee: 2850 }], ['rest', { id: 'rest', tdee: 2470 }]]);
-    const entries = [{ optionId: 'lift', date: D }, { optionId: 'rest', date: '2026-12-03' }];
-    test('burn comes from the logged workout option', () => {
-        assert.equal(tdeeForDay(D, entries, opts), 2850);
-        assert.equal(tdeeForDay('2026-12-03', entries, opts), 2470);
+describe('calories burned', () => {
+    test('resting burn comes from body weight (Mifflin-St Jeor × 1.2)', () => {
+        assert.equal(baseTdee(230), 2472);
+        assert.ok(baseTdee(210) < baseTdee(230));
     });
-    test('no workout logged → resting baseline', () => {
-        assert.equal(tdeeForDay('2026-12-09', entries, opts), BASE_TDEE);
-    });
-    test('editing an option changes the burn for every day that used it', () => {
-        assert.equal(tdeeForDay(D, entries, new Map([['lift', { tdee: 2900 }]])), 2900);
+    test('latest weigh-in on or before the date, else the starting weight', () => {
+        const logs = [{ date: '2026-12-01', weight: 231 }, { date: '2026-12-04', weight: 228.5 }];
+        assert.equal(weightOn('2026-12-03', logs), 231);
+        assert.equal(weightOn('2026-12-09', logs), 228.5);
+        assert.equal(weightOn('2026-11-01', logs), 230);
     });
 
+    const sq   = { id: 'sq', kind: 'weight', intensity: 'moderate' };
+    const walk = { id: 'wk', kind: 'distance', intensity: 'walk' };
+    const jog  = { id: 'jg', kind: 'distance', intensity: 'jog' };
+    test('time and effort drive lifting calories; weight adds a little', () => {
+        const base = exerciseBurn(sq, { sets: 3, reps: 12, weight: 55 }, 230);
+        assert.equal(base, 38);
+        assert.ok(exerciseBurn(sq, { sets: 4, reps: 12, weight: 55 }, 230) > base + 10);
+        assert.ok(exerciseBurn(sq, { sets: 3, reps: 12, weight: 155 }, 230) > base);
+        assert.equal(exerciseBurn(sq, {}, 230), 0);
+    });
+    test('distance uses pace: a jog burns more than a walk for the same miles', () => {
+        assert.equal(exerciseBurn(walk, { dist: 2 }, 230), 174);
+        assert.equal(exerciseBurn(jog, { dist: 2 }, 230), 305);
+    });
+    test('heavier body burns more', () => {
+        assert.ok(exerciseBurn(walk, { dist: 2 }, 250) > exerciseBurn(walk, { dist: 2 }, 200));
+    });
+    test('missing or mismatched effort falls back by kind', () => {
+        assert.equal(intensityOf({ kind: 'weight' }), 'moderate');
+        assert.equal(intensityOf({ kind: 'distance', intensity: 'hard' }), 'walk');
+        assert.equal(intensityOf({ kind: 'reps' }), 'light');
+    });
+
+    const lift = { id: 'lift', name: 'Lift', burn: 380, exerciseIds: ['sq', 'wk'] };
+    const rest = { id: 'rest', name: 'Rest', burn: 0, exerciseIds: [] };
+    const ctx = extra => ({ entries: [{ optionId: 'lift', date: D }], workoutOptionsById: new Map([['lift', lift], ['rest', rest]]),
+                            exercisesById: new Map([['sq', sq], ['wk', walk]]), ...extra });
+    test('a logged lift day = resting + its exercises', () => {
+        const r = dayBurn(D, ctx({ exerciseLogs: [{ exerciseId: 'sq', date: D, sets: 3, reps: 12, weight: 55 }, { exerciseId: 'wk', date: D, dist: 2 }] }));
+        assert.deepEqual(r, { tdee: 2472 + 38 + 174, base: 2472, exercise: 212, estimated: false });
+    });
+    test('skipping exercises lowers the day', () => {
+        const r = dayBurn(D, ctx({ exerciseLogs: [{ exerciseId: 'sq', date: D, sets: 3, reps: 12, weight: 55 }] }));
+        assert.equal(r.exercise, 38);
+    });
+    test('a workout with no exercise numbers uses the option’s typical burn', () => {
+        const r = dayBurn(D, ctx({ exerciseLogs: [] }));
+        assert.deepEqual(r, { tdee: 2472 + 380, base: 2472, exercise: 380, estimated: true });
+    });
+    test('no workout = resting only, which follows your weight', () => {
+        assert.equal(dayBurn('2026-12-09', ctx({ exerciseLogs: [], weightLogs: [{ date: '2026-12-08', weight: 210 }] })).tdee, baseTdee(210));
+    });
+    test('options saved before burn was calculated still work', () => {
+        assert.equal(optionBurn({ tdee: 2850 }), 380);
+        assert.equal(optionBurn({ tdee: 2470 }), 0);
+        const exs = [{ id: 'a', order: 1 }, { id: 'b', order: 0 }, { id: 'j', order: 2 }];
+        assert.deepEqual(exerciseIdsOf({ lift: true }, [{ exerciseIds: ['j'] }], exs), ['b', 'a']);
+        assert.deepEqual(exerciseIdsOf({ lift: false }, [], exs), []);
+        assert.deepEqual(exerciseIdsOf({ exerciseIds: ['a'] }, [], exs), ['a']);
+    });
+});
+
+describe('workouts', () => {
     const squats = { id: 'sq', kind: 'weight', start: { sets: 3, reps: 12, weight: 50 } };
     const row    = { id: 'row', kind: 'weight', start: { sets: 3, reps: 12 } };
     const logs = [
@@ -347,8 +399,13 @@ describe('convertWorkouts', () => {
 
     test('with no history it creates the workout options and exercises', () => {
         const r = run({});
-        assert.deepEqual(r.workoutOptions.map(o => [o.name, o.tdee, o.lift]), [['Lift + Walk', 2850, true], ['Cardio', 2750, false], ['Rest', 2470, false]]);
-        assert.deepEqual(r.exercises.filter(e => !e.archived).map(e => e.name), ['Squats', 'Pushups', 'Planks', 'Dumbbell row', 'Overhead press', 'Walk']);
+        const names = ids => ids.map(id => r.exercises.find(e => e.id === id).name);
+        assert.deepEqual(r.workoutOptions.map(o => [o.name, o.burn, names(o.exerciseIds)]), [
+            ['Lift + Walk', 380, ['Squats', 'Pushups', 'Planks', 'Dumbbell row', 'Overhead press', 'Walk']],
+            ['Cardio', 280, ['Jog']],
+            ['Rest', 0, []],
+        ]);
+        assert.equal(r.exercises.find(e => e.name === 'Jog').intensity, 'jog');
         const row = r.exercises.find(e => e.name === 'Dumbbell row');
         assert.equal(row.kind, 'weight');
         assert.equal(row.start.weight, undefined);
@@ -409,5 +466,27 @@ describe('convertWorkouts', () => {
         for (const e of r.exercises) validateWrite('exercises', { ...e, userId: 'U' });
         for (const e of r.entries) validateWrite('workout_entries', { ...e, userId: 'U' });
         for (const l of r.exerciseLogs) validateWrite('exercise_logs', { ...l, userId: 'U' });
+    });
+});
+
+describe('upgradeWorkouts', () => {
+    const before = {
+        uid: 'U',
+        workoutOptions: [{ id: 'U_wopt_lift-walk', tdee: 2850, lift: true }, { id: 'U_wopt_cardio', tdee: 2750, lift: false }, { id: 'U_wopt_rest', tdee: 2470, lift: false }],
+        exercises: [{ id: 'U_ex_squats', kind: 'weight', order: 0 }, { id: 'U_ex_walk', kind: 'distance', order: 5 }, { id: 'U_ex_old', kind: 'weight', order: 6, archived: true }],
+    };
+    test('adds Jog to Cardio, gives every option its exercises and burn, and sets effort levels', () => {
+        const u = upgradeWorkouts(before);
+        assert.deepEqual(u.newExercises.map(e => [e.id, e.kind, e.intensity, e.order]), [['U_ex_jog', 'distance', 'jog', 7]]);
+        assert.deepEqual(u.optionUpdates, [
+            { id: 'U_wopt_lift-walk', exerciseIds: ['U_ex_squats', 'U_ex_walk'], burn: 380 },
+            { id: 'U_wopt_cardio', exerciseIds: ['U_ex_jog'], burn: 280 },
+            { id: 'U_wopt_rest', exerciseIds: [], burn: 0 },
+        ]);
+        assert.deepEqual(u.exerciseUpdates.map(e => e.intensity), ['moderate', 'walk', 'moderate']);
+    });
+    test('already-upgraded data needs nothing', () => {
+        const u = upgradeWorkouts({ uid: 'U', workoutOptions: [{ id: 'x', burn: 0, exerciseIds: [] }], exercises: [{ id: 'U_ex_jog', kind: 'distance', intensity: 'jog' }] });
+        assert.deepEqual(u, { newExercises: [], exerciseUpdates: [], optionUpdates: [] });
     });
 });
