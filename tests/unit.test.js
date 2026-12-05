@@ -9,7 +9,7 @@ import {
     dateKey, ymd, padDate, normalizeLog, calcDayTotals,
     tdeeForDay, exerciseHistory, lastSession, prefill, exerciseText, exerciseLogId,
     meetsProteinTarget, fmtNet, average, validateWrite,
-    isEligible, macrosOf, indexById, optionsForSlot, planRange, optionDocId,
+    isEligible, macrosOf, indexById, optionsForSlot, searchOptions, uniqueOptionName, planRange, optionDocId,
 } from '../js/logic.js';
 import { convertHistory, convertWorkouts } from '../js/convert.js';
 
@@ -117,13 +117,37 @@ describe('calcDayTotals', () => {
 });
 
 describe('optionsForSlot', () => {
-    test('only active, eligible options; on-plan first', () => {
-        assert.deepEqual(optionsForSlot('Lunch', ALL).map(o => o.id), ['chicken', 'pizza']);
-        assert.deepEqual(optionsForSlot('Breakfast', ALL).map(o => o.id), ['eggs', 'shake', 'pizza']);
+    test('only active, eligible, on-plan options are suggested', () => {
+        assert.deepEqual(optionsForSlot('Lunch', ALL).map(o => o.id), ['chicken']);
+        assert.deepEqual(optionsForSlot('Breakfast', ALL).map(o => o.id), ['eggs', 'shake']);
     });
-    test('most-used at that slot comes first within on-plan', () => {
+    test('most-used at that slot comes first', () => {
         const logs = [{ optionId: 'shake', slot: 'Breakfast' }, { optionId: 'shake', slot: 'Breakfast' }, { optionId: 'eggs', slot: 'Breakfast' }];
-        assert.deepEqual(optionsForSlot('Breakfast', ALL, logs).map(o => o.id), ['shake', 'eggs', 'pizza']);
+        assert.deepEqual(optionsForSlot('Breakfast', ALL, logs).map(o => o.id), ['shake', 'eggs']);
+    });
+});
+
+describe('searchOptions', () => {
+    const logs = [{ optionId: 'pizza', date: '2026-12-01' }, { optionId: 'chicken', date: '2026-12-04' }];
+    test('finds off-plan and archived options by any part of the name', () => {
+        assert.deepEqual(searchOptions('piz', ALL, logs).map(o => o.id), ['pizza']);
+        assert.deepEqual(searchOptions('10 oz', ALL, logs).map(o => o.id), ['old']);
+    });
+    test('names starting with the text first, then most recently eaten', () => {
+        assert.deepEqual(searchOptions('chicken', ALL, logs).map(o => o.id), ['chicken', 'old', 'dinner']);
+        assert.equal(searchOptions('chicken', ALL, logs)[0].lastEaten, '2026-12-04');
+    });
+    test('empty text finds nothing; limit applies', () => {
+        assert.deepEqual(searchOptions('  ', ALL), []);
+        assert.equal(searchOptions('a', ALL, [], 2).length, 2);
+    });
+});
+
+describe('uniqueOptionName', () => {
+    test('free names are kept; taken ones get the calories added', () => {
+        assert.equal(uniqueOptionName('Burrito', 900, ALL), 'Burrito');
+        assert.equal(uniqueOptionName('pizza', 1100, ALL), 'pizza (1100 cal)');
+        assert.equal(uniqueOptionName('Pizza', 1100, [...ALL, { name: 'Pizza (1100 cal)' }]), 'Pizza (1100 cal, 2)');
     });
 });
 

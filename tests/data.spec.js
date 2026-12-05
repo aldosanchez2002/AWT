@@ -162,6 +162,35 @@ test('Something else shows no suggestions; repeat entries reuse the same option'
     await expect(card(page, 'Breakfast').getByRole('button', { name: /Cookie/ })).toHaveCount(0);
 });
 
+test('off-plan meals are not suggested but can be found by typing and logged again', async ({ page }) => {
+    await openApp(page, HISTORY);                        // history has an off-plan "Pizza" dinner (1200 cal)
+    await converted(page);
+    await expect(card(page, 'Dinner').getByRole('button', { name: /Pizza/ })).toHaveCount(0);
+    await card(page, 'Dinner').getByRole('button', { name: '✗ Off plan' }).click();
+    await page.locator('#of_name').pressSequentially('piz');
+    const suggestion = page.locator('#of_suggest button', { hasText: 'Pizza' });
+    await expect(suggestion).toContainText('1200 cal · 40g protein');
+    await expect(suggestion).toContainText('last Dec 2');
+    await suggestion.click();
+    await expect(page.locator('#completed-list')).toContainText('Dinner');
+    await expect(page.locator('#completed-list')).toContainText('Pizza · 1200 cal');
+    expect(Object.values(await docs(page, 'meal_options')).filter(o => o.name?.startsWith('Pizza'))).toHaveLength(1);
+
+    await page.locator('#tab-btn-plan').click();
+    await expect(page.locator('#plan-meals').getByText('Off plan · not suggested')).toBeVisible();
+});
+
+test('same name with different macros is saved alongside the old one', async ({ page }) => {
+    await openApp(page, HISTORY);
+    await converted(page);
+    await card(page, 'Lunch').getByRole('button', { name: '✗ Off plan' }).click();
+    await page.fill('#of_name', 'Pizza');
+    await page.fill('#of_cal', '900');
+    await page.getByRole('button', { name: 'Save & log' }).click();
+    await expect(page.locator('#completed-list')).toContainText('Pizza (900 cal) · 900 cal');
+    expect(Object.values(await docs(page, 'meal_options')).filter(o => o.name?.startsWith('Pizza')).map(o => o.cal).sort()).toEqual([1200, 900]);
+});
+
 // ── Workouts ──
 const WORKOUT_HISTORY = {
     workout_checks: {

@@ -5,7 +5,7 @@
             PROTEIN_TARGET, FIBER_TARGET, SLOTS, SLOT_NAMES, MEAL_SLOTS, MEAL_NOTES,
             dateKey, ymd, todayStr, parseDateKey, getLogDate, getMillis, normalizeLog,
             calcDayTotals as calcTotals, fmtNet, average, validateWrite,
-            macrosOf, indexById, optionDocId, optionsForSlot, planRange, slugify,
+            macrosOf, indexById, optionDocId, optionsForSlot, searchOptions, uniqueOptionName, planRange, slugify,
             EXERCISE_KINDS, FIELD_UNITS, workoutFor, tdeeForDay, exerciseHistory, lastSession, prefill, exerciseText,
             exerciseLogId, workoutEntryId,
         } from './logic.js';
@@ -82,9 +82,8 @@
         function optionButtons(slot) {
             // "Something else" is for unplanned food: no suggestions, just a way to record it.
             if (slot === 'Extra') return `<button onclick="openOptionForm('Extra')" class="${btnBase} border-dashed border-slate-300 text-slate-500 hover:text-slate-700">+ Log something</button>`;
-            const btns = optionsForSlot(slot, currentOptions, currentEats).map(o => o.onPlan
-                ? `<button onclick="logEat('${slot}','${o.id}')" class="${btnBase} border-slate-200 text-slate-500 hover:border-emerald-300 hover:text-emerald-600">✓ ${escapeHtml(o.name)}</button>`
-                : `<button onclick="logEat('${slot}','${o.id}')" class="${btnBase} border-orange-200 text-orange-500 hover:border-orange-300" title="Off plan">${escapeHtml(o.name)}</button>`);
+            const btns = optionsForSlot(slot, currentOptions, currentEats).map(o =>
+                `<button onclick="logEat('${slot}','${o.id}')" class="${btnBase} border-slate-200 text-slate-500 hover:border-emerald-300 hover:text-emerald-600">✓ ${escapeHtml(o.name)}</button>`);
             btns.push(`<button onclick="openOptionForm('${slot}')" class="${btnBase} border-dashed border-slate-300 text-slate-400 hover:text-slate-600">+ New</button>`);
             if (MEAL_SLOTS.includes(slot)) btns.push(`<button onclick="openOptionForm('${slot}',false)" class="${btnBase} border-slate-200 text-slate-500 hover:border-red-300 hover:text-red-500">✗ Off plan</button>`);
             return btns.join('');
@@ -103,7 +102,8 @@
             const title = o ? `Edit ${escapeHtml(o.name)}` : f.slot === 'Extra' ? 'Something else' : `New option${f.slot ? ` · ${f.slot}` : ''}`;
             return `<div class="p-3 ${onPlan ? 'bg-emerald-50 border-emerald-200' : 'bg-orange-50 border-orange-200'} border rounded-xl space-y-2">
                 <p class="text-xs font-bold ${onPlan ? 'text-emerald-700' : 'text-orange-700'} uppercase tracking-wide">${title}</p>
-                ${field('of_name', 'What is it?', 'text', escapeHtml(o?.name ?? ''), `placeholder="${onPlan ? 'e.g. Veggie sandwich' : 'e.g. Pizza, 2 slices'}"`)}
+                ${field('of_name', 'What is it?', 'text', escapeHtml(o?.name ?? ''), `placeholder="${onPlan ? 'e.g. Veggie sandwich' : 'e.g. Pizza, 2 slices'}" autocomplete="off"${f.mode === 'log' ? ' oninput="suggestOptions(this.value)"' : ''}`)}
+                ${f.mode === 'log' ? '<div id="of_suggest" class="space-y-1"></div>' : ''}
                 <div class="grid grid-cols-3 gap-2">
                     ${field('of_cal', 'Calories', 'number', o?.cal, 'min="0"')}
                     ${field('of_protein', 'Protein (g)', 'number', o?.protein, 'min="0"')}
@@ -397,6 +397,8 @@
                 document.getElementById('completed-list').innerHTML = done.join('');
                 document.getElementById('completed-section').classList.toggle('hidden', done.length === 0);
             });
+            const typedName = document.getElementById('of_name')?.value;
+            if (typedName && optionForm?.mode === 'log') suggestOptions(typedName);
 
             renderTodayStats(dateStr, getActualTDEE(dateStr));
         }
@@ -422,8 +424,9 @@
             const fmtRange = ([a, b], unit) => a === b ? `${a.toLocaleString('en-US')}${unit}` : `${a.toLocaleString('en-US')}–${b.toLocaleString('en-US')}${unit}`;
             const action = (onclick, label, hover) => `<button onclick="${onclick}" class="text-[11px] text-slate-400 ${hover} transition-colors">${label}</button>`;
             const used = new Set(currentEats.map(l => l.optionId));
-            const groupKey = o => o.meals?.length ? SLOT_NAMES.filter(m => o.meals.includes(m)).join(' · ') : 'Any meal';
-            const groupOrder = k => k === 'Any meal' ? 99 : SLOT_NAMES.indexOf(k.split(' · ')[0]) * 10 + k.split(' · ').length;
+            const OFF_PLAN = 'Off plan · not suggested';
+            const groupKey = o => !o.onPlan ? OFF_PLAN : o.meals?.length ? SLOT_NAMES.filter(m => o.meals.includes(m)).join(' · ') : 'Any meal';
+            const groupOrder = k => k === OFF_PLAN ? 100 : k === 'Any meal' ? 99 : SLOT_NAMES.indexOf(k.split(' · ')[0]) * 10 + k.split(' · ').length;
 
             const row = o => {
                 const actions = o.archived
@@ -987,6 +990,28 @@
         window.openModalOptionForm = editId => { optionForm = { mode: 'modal', editId }; rerenderForms(); };
         window.closeOptionForm     = () => { optionForm = null; rerenderForms(); };
 
+        // While typing a name: earlier entries that match, tap one to log it again with the same macros.
+        window.suggestOptions = text => {
+            const el = document.getElementById('of_suggest');
+            if (!el) return;
+            const found = searchOptions(text, currentOptions, currentEats);
+            el.innerHTML = found.length ? `<p class="text-[11px] text-slate-500">Had it before? Tap to log it again:</p>` + found.map(o => `
+                <button onclick="logPrevious('${o.id}')" class="w-full flex items-center justify-between gap-2 px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-left hover:border-emerald-300">
+                    <span class="min-w-0">
+                        <span class="block text-xs font-medium text-slate-700 truncate">${escapeHtml(o.name)}${o.onPlan ? '' : ' <span class="text-[10px] font-semibold text-orange-500">off plan</span>'}</span>
+                        <span class="block text-[11px] text-slate-400">${macroText(macrosOf(o))}</span>
+                    </span>
+                    <span class="text-[10px] text-slate-400 shrink-0">${o.lastEaten ? `last ${shortDate(o.lastEaten)}` : 'not logged yet'}</span>
+                </button>`).join('') : '';
+        };
+        window.logPrevious = async id => {
+            const f = optionForm;
+            if (!f || f.mode !== 'log') return;
+            optionForm = null;
+            await logEat(f.slot, id);
+            rerenderForms();
+        };
+
         window.submitOptionForm = async () => {
             const f = optionForm;
             if (!f) return;
@@ -1004,6 +1029,8 @@
             // Logging something already saved under that name with the same numbers reuses it.
             const same = f.mode === 'log' && currentOptions.find(o => o.name.toLowerCase() === name.toLowerCase()
                 && o.cal === fields.cal && o.protein === fields.protein && o.fiber === fields.fiber);
+            // Logging a new version of something already saved (e.g. a bigger pizza) keeps both.
+            if (!same && f.mode === 'log') fields.name = uniqueOptionName(name, fields.cal, currentOptions);
             const opt = same || await saveOption(fields, f.editId);
             if (!opt) return;
             optionForm = null;

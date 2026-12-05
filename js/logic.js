@@ -87,13 +87,37 @@ export function calcDayTotals(dateStr, logs = [], optionsById = new Map()) {
     return { calsIn: Math.round(calsIn), proteinIn: Math.round(proteinIn), fiberIn: Math.round(fiberIn), entries };
 }
 
-// Options offered for a slot: active and eligible; on-plan first, then the ones you eat there most.
+// Buttons offered for a slot: active, eligible, on-plan options, the ones you eat there most first.
+// Off-plan options are never suggested; they're found by searching instead (searchOptions).
 export function optionsForSlot(slot, options = [], logs = []) {
     const uses = new Map();
     for (const l of logs) if (l.slot === slot) uses.set(l.optionId, (uses.get(l.optionId) ?? 0) + 1);
     return options
-        .filter(o => !o.archived && isEligible(o, slot))
-        .sort((a, b) => Number(b.onPlan) - Number(a.onPlan) || (uses.get(b.id) ?? 0) - (uses.get(a.id) ?? 0) || a.name.localeCompare(b.name));
+        .filter(o => !o.archived && o.onPlan && isEligible(o, slot))
+        .sort((a, b) => (uses.get(b.id) ?? 0) - (uses.get(a.id) ?? 0) || a.name.localeCompare(b.name));
+}
+
+// Every option whose name contains the text (archived and off-plan included), most recently eaten first.
+export function searchOptions(text, options = [], logs = [], limit = 5) {
+    const q = text.trim().toLowerCase();
+    if (!q) return [];
+    const lastEaten = new Map();
+    for (const l of logs) if ((lastEaten.get(l.optionId) ?? '') < l.date) lastEaten.set(l.optionId, l.date);
+    return options
+        .filter(o => o.name.toLowerCase().includes(q))
+        .map(o => ({ ...o, lastEaten: lastEaten.get(o.id) ?? null }))
+        .sort((a, b) => Number(b.name.toLowerCase().startsWith(q)) - Number(a.name.toLowerCase().startsWith(q))
+            || (b.lastEaten ?? '').localeCompare(a.lastEaten ?? '') || a.name.localeCompare(b.name))
+        .slice(0, limit);
+}
+
+// A name not used by any other option: "Pizza" → "Pizza (1100 cal)" if "Pizza" is taken.
+export function uniqueOptionName(name, cal, options = []) {
+    const taken = n => options.some(o => o.name.toLowerCase() === n.toLowerCase());
+    if (!taken(name)) return name;
+    let candidate = `${name} (${cal} cal)`, i = 2;
+    while (taken(candidate)) candidate = `${name} (${cal} cal, ${i++})`;
+    return candidate;
 }
 
 // Daily min–max if you eat one on-plan option per meal and two snacks. Each metric's range is independent.
