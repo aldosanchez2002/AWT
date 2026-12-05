@@ -139,6 +139,29 @@ test('archiving hides an option from Today; only unused options can be deleted',
     await expect(page.locator('#plan-detail-archived')).toContainText('1 Oreo');
 });
 
+test('Something else shows no suggestions; repeat entries reuse the same option', async ({ page }) => {
+    await openApp(page, HISTORY);                       // history has an unplanned "Chips" (250 cal)
+    await converted(page);
+    const extra = card(page, 'Something else');
+    await expect(extra.getByRole('button')).toHaveText(['+ Log something']);
+    await extra.getByRole('button', { name: '+ Log something' }).click();
+    await expect(page.locator('#of_onplan')).not.toBeChecked();
+    await expect(page.locator('#of_meal_Extra')).toBeChecked();
+    await page.fill('#of_name', 'chips');
+    await page.fill('#of_cal', '250');
+    await page.getByRole('button', { name: 'Save & log' }).click();
+    await expect(page.locator('#completed-list')).toContainText('Chips · 250 cal');
+    expect(Object.values(await docs(page, 'meal_options')).filter(o => o.name?.toLowerCase() === 'chips')).toHaveLength(1);
+
+    await extra.getByRole('button', { name: '+ Log something' }).click();
+    await page.fill('#of_name', 'Cookie');
+    await page.fill('#of_cal', '200');
+    await page.getByRole('button', { name: 'Save & log' }).click();
+    await expect(page.locator('#completed-list')).toContainText('Cookie · 200 cal');
+    expect(Object.values(await docs(page, 'meal_options')).find(o => o.name === 'Cookie').meals).toEqual(['Extra']);
+    await expect(card(page, 'Breakfast').getByRole('button', { name: /Cookie/ })).toHaveCount(0);
+});
+
 // ── Workouts ──
 const WORKOUT_HISTORY = {
     workout_checks: {

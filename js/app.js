@@ -80,6 +80,8 @@
 
         // Buttons for the options offered at a slot, plus "+ New" (and "✗ Off plan" for main meals).
         function optionButtons(slot) {
+            // "Something else" is for unplanned food: no suggestions, just a way to record it.
+            if (slot === 'Extra') return `<button onclick="openOptionForm('Extra')" class="${btnBase} border-dashed border-slate-300 text-slate-500 hover:text-slate-700">+ Log something</button>`;
             const btns = optionsForSlot(slot, currentOptions, currentEats).map(o => o.onPlan
                 ? `<button onclick="logEat('${slot}','${o.id}')" class="${btnBase} border-slate-200 text-slate-500 hover:border-emerald-300 hover:text-emerald-600">✓ ${escapeHtml(o.name)}</button>`
                 : `<button onclick="logEat('${slot}','${o.id}')" class="${btnBase} border-orange-200 text-orange-500 hover:border-orange-300" title="Off plan">${escapeHtml(o.name)}</button>`);
@@ -92,13 +94,13 @@
             const f = optionForm;
             const o = f.editId ? optionsById.get(f.editId) : null;
             const onPlan = o?.onPlan ?? f.onPlan ?? true;
-            const meals  = o?.meals ?? [];
+            const meals  = o?.meals ?? f.meals ?? [];
             const field = (id, label, type, value, attrs = '') =>
                 `<label class="block"><span class="text-[11px] text-slate-500">${label}</span>
                     <input id="${id}" type="${type}" value="${value ?? ''}" ${attrs} class="w-full p-1.5 border border-slate-300 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300"></label>`;
             const mealBoxes = SLOT_NAMES.map(m =>
                 `<label class="inline-flex items-center gap-1 text-xs text-slate-600"><input id="of_meal_${m}" type="checkbox" ${meals.includes(m) ? 'checked' : ''}> ${m}</label>`).join('');
-            const title = o ? `Edit ${escapeHtml(o.name)}` : `New option${f.slot ? ` · ${f.slot}` : ''}`;
+            const title = o ? `Edit ${escapeHtml(o.name)}` : f.slot === 'Extra' ? 'Something else' : `New option${f.slot ? ` · ${f.slot}` : ''}`;
             return `<div class="p-3 ${onPlan ? 'bg-emerald-50 border-emerald-200' : 'bg-orange-50 border-orange-200'} border rounded-xl space-y-2">
                 <p class="text-xs font-bold ${onPlan ? 'text-emerald-700' : 'text-orange-700'} uppercase tracking-wide">${title}</p>
                 ${field('of_name', 'What is it?', 'text', escapeHtml(o?.name ?? ''), `placeholder="${onPlan ? 'e.g. Veggie sandwich' : 'e.g. Pizza, 2 slices'}"`)}
@@ -980,7 +982,7 @@
             renderPlanTab();
             if (_activeModal && !document.getElementById('dayModal').classList.contains('hidden')) showDayDetails(_activeModal.year, _activeModal.month, _activeModal.day);
         };
-        window.openOptionForm      = (slot, onPlan = slot !== 'Extra') => { optionForm = { mode: 'log', slot, onPlan }; rerenderForms(); };
+        window.openOptionForm      = (slot, onPlan = slot !== 'Extra') => { optionForm = { mode: 'log', slot, onPlan, meals: slot === 'Extra' ? ['Extra'] : [] }; rerenderForms(); };
         window.openPlanOptionForm  = editId => { optionForm = { mode: 'plan', editId }; rerenderForms(); };
         window.openModalOptionForm = editId => { optionForm = { mode: 'modal', editId }; rerenderForms(); };
         window.closeOptionForm     = () => { optionForm = null; rerenderForms(); };
@@ -999,7 +1001,10 @@
                 onPlan: !!document.getElementById('of_onplan')?.checked,
                 meals: SLOT_NAMES.filter(m => document.getElementById(`of_meal_${m}`)?.checked),
             };
-            const opt = await saveOption(fields, f.editId);
+            // Logging something already saved under that name with the same numbers reuses it.
+            const same = f.mode === 'log' && currentOptions.find(o => o.name.toLowerCase() === name.toLowerCase()
+                && o.cal === fields.cal && o.protein === fields.protein && o.fiber === fields.fiber);
+            const opt = same || await saveOption(fields, f.editId);
             if (!opt) return;
             optionForm = null;
             if (f.mode === 'log') await logEat(f.slot, opt.id, opt);
