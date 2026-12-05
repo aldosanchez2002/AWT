@@ -2,9 +2,10 @@
         import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, collection, addDoc, doc, setDoc, onSnapshot, serverTimestamp, query, where, deleteDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
         import {
-            PROTEIN_TARGET, FIBER_TARGET, MEALS, DRINK, planFor, hasVariants, LUNCH_PROTEINS, DRINK_OPTIONS, SNACK_OPTIONS, WORKOUTS,
+            PROTEIN_TARGET, FIBER_TARGET, MEALS, DRINK, planFor, LUNCH_PROTEINS, DRINK_OPTIONS, WORKOUTS,
             dateKey, ymd, todayStr, parseDateKey, getLogDate, getMillis, normalizeLog,
             drinkChoice, mealMacros, snackMacros, calcDayTotals as calcTotals, tdeeFor, fmtNet, average, validateWrite,
+            OPTION_MEALS, MEAL_NOTES, BUILTIN_OPTIONS, optionMacros, optionsFor, optionDocId, slugify, planRange, optionsFromHistory,
         } from './logic.js';
 
         const userFirebaseConfig = {
@@ -46,7 +47,11 @@
         let currentSnackLogs = [];
         let currentExtraCals = [];
         let offPlanPendingMeal = null;
-        const dbOp = async (fn) => { try { await fn(); } catch(e) { showToast('DB Error: ' + e.message); } };
+        let currentOptions = [];          // custom meal/snack options from Firestore
+        let hiddenOptions  = new Set();   // ids of built-in options the user hid
+        let optionForm     = null;        // { meal, slot?, mode: 'log' | 'plan', editId? } — at most one open
+        const openPlanSections = new Set();
+        const dbOp = async (fn) => { try { await fn(); return true; } catch(e) { showToast('DB Error: ' + e.message); return false; } };
         const findWorkout   = dateStr => currentLogs.find(l => l.type === 'workout_session' && l.date === dateStr);
         const getActualTDEE = dateStr => tdeeFor(findWorkout(dateStr));
         const calcDayTotals = dateStr => calcTotals(dateStr, currentMealLogs, currentSnackLogs, currentExtraCals);
@@ -65,6 +70,7 @@
             const chevron = document.getElementById(`plan-chevron-${id}`);
             if (!detail) return;
             const nowHidden = detail.classList.toggle('hidden');
+            if (nowHidden) openPlanSections.delete(id); else openPlanSections.add(id);
             if (chevron) chevron.style.transform = nowHidden ? '' : 'rotate(180deg)';
         };
 
@@ -82,8 +88,46 @@
             const d = DRINK_OPTIONS[drinkChoice(ml)] ?? DRINK_OPTIONS.skip;
             return d.cal > 0 ? `${d.label} · ${d.cal} cal` : d.label;
         };
-        const variantSuffix = ml => LUNCH_PROTEINS[ml.variant] ? ` · ${LUNCH_PROTEINS[ml.variant]}` : '';
+        const optionSuffix = ml => {
+            const name = ml.optionName ?? LUNCH_PROTEINS[ml.variant];
+            return name ? ` · ${escapeHtml(name)}` : '';
+        };
         const workoutLabel = w => WORKOUTS[w.workoutType]?.label ?? escapeHtml(w.workoutType);
+        const macroText = m => [`${m.cal} cal`, m.protein ? `${m.protein}g protein` : '', m.fiber ? `${m.fiber}g fiber` : ''].filter(Boolean).join(' · ');
+        const findOption = id => BUILTIN_OPTIONS.find(o => o.id === id) ?? currentOptions.find(o => o.id === id);
+        const btnBase = 'px-2.5 py-1.5 rounded-lg border-2 text-xs font-semibold transition-colors whitespace-nowrap';
+
+        // Buttons for every option of a meal; `action(o)` returns the onclick JS for that option.
+        function optionButtons(meal, action, newAction) {
+            const btns = optionsFor(meal, currentOptions, hiddenOptions).map(o => o.onPlan
+                ? `<button onclick="${action(o)}" class="${btnBase} border-slate-200 text-slate-500 hover:border-emerald-300 hover:text-emerald-600">✓ ${escapeHtml(o.name)}</button>`
+                : `<button onclick="${action(o)}" class="${btnBase} border-orange-200 text-orange-500 hover:border-orange-300" title="Off plan">${escapeHtml(o.name)}</button>`);
+            btns.push(`<button onclick="${newAction}" class="${btnBase} border-dashed border-slate-300 text-slate-400 hover:text-slate-600">+ New</button>`);
+            return btns.join('');
+        }
+
+        function optionFormHtml() {
+            const f = optionForm;
+            const o = f.editId ? currentOptions.find(x => x.id === f.editId) : null;
+            const field = (id, label, type, value, attrs = '') =>
+                `<label class="block"><span class="text-[11px] text-slate-500">${label}</span>
+                    <input id="${id}" type="${type}" value="${value ?? ''}" ${attrs} class="w-full p-1.5 border border-slate-300 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300"></label>`;
+            const what = f.meal === 'Snack' ? 'snack' : f.meal.toLowerCase();
+            return `<div class="p-3 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2">
+                <p class="text-xs font-bold text-emerald-700 uppercase tracking-wide">${o ? 'Edit' : 'New'} ${what} option</p>
+                ${field('of_name', 'Name', 'text', escapeHtml(o?.name ?? ''), 'placeholder="e.g. Veggie sandwich"')}
+                <div class="grid grid-cols-3 gap-2">
+                    ${field('of_cal', 'Calories', 'number', o?.cal, 'min="0"')}
+                    ${field('of_protein', 'Protein (g)', 'number', o?.protein, 'min="0"')}
+                    ${field('of_fiber', 'Fiber (g)', 'number', o?.fiber, 'min="0" step="0.5"')}
+                </div>
+                <label class="flex items-center gap-2 text-xs text-slate-600"><input id="of_onplan" type="checkbox" ${o?.onPlan === false ? '' : 'checked'}> Counts as on plan</label>
+                <div class="flex gap-2 pt-1">
+                    <button onclick="submitOptionForm()" class="flex-1 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold rounded-lg">${f.mode === 'log' ? 'Save & log' : 'Save'}</button>
+                    <button onclick="closeOptionForm()" class="flex-1 py-1.5 border border-slate-200 text-slate-500 text-xs rounded-lg hover:bg-slate-100">Cancel</button>
+                </div>
+            </div>`;
+        }
 
         function completedItem(label, value, success, actionFn, actionLabel = 'Edit') {
             const bg   = success ? 'bg-emerald-50 border-emerald-100' : 'bg-orange-50 border-orange-100';
@@ -293,15 +337,15 @@
                 if (hour < 12) active.push(weightCard); else future.push(weightCard);
             }
 
-            // ── Snacks — 2 per day, any time, pick from 3 options ──
+            // ── Snacks — 2 per day, any time, pick from saved options ──
             [1, 2].forEach(slot => {
                 const snackLog = currentSnackLogs.find(l => l.date === dateStr && l.slot === slot);
                 if (snackLog) {
                     done.push(completedItem(`Snack ${slot}`, `${escapeHtml(snackLog.food)} · ${snackMacros(snackLog).cal} cal`, true, `undoLog('snack_logs','${snackLog.id}')`, 'Undo'));
+                } else if (optionForm?.mode === 'log' && optionForm.meal === 'Snack' && optionForm.slot === slot) {
+                    active.push(optionFormHtml());
                 } else {
-                    const btns = SNACK_OPTIONS.map(s =>
-                        `<button onclick="saveSnackLog(${slot},'${s.name}')" class="px-2.5 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 hover:border-emerald-300 hover:text-emerald-600 transition-colors whitespace-nowrap">${s.name}</button>`
-                    ).join('');
+                    const btns = optionButtons('Snack', o => `saveSnackLog(${slot},'${o.id}')`, `openOptionForm('Snack',${slot})`);
                     active.push(`
                         <div class="p-3 bg-white rounded-xl border border-slate-200 shadow-sm">
                             <p class="text-sm font-semibold text-slate-800 mb-2">Snack ${slot}</p>
@@ -316,7 +360,7 @@
                 const mealLog = currentMealLogs.find(l => l.date === dateStr && l.meal === m.name);
                 if (mealLog) {
                     const mCal = mealMacros(mealLog).cal;
-                    const val = mealLog.followed ? `On plan${variantSuffix(mealLog)} · ${mCal} cal` : `Off plan${mealLog.notes ? ' · ' + escapeHtml(mealLog.notes) : ''} · ${mCal} cal`;
+                    const val = mealLog.followed ? `On plan${optionSuffix(mealLog)} · ${mCal} cal` : `Off plan${mealLog.notes ? ' · ' + escapeHtml(mealLog.notes) : ''} · ${mCal} cal`;
                     done.push(completedItem(m.name, val, mealLog.followed, `undoLog('meal_logs','${mealLog.id}')`, 'Undo'));
                 } else if (offPlanPendingMeal === m.name) {
                     active.push(`
@@ -340,33 +384,27 @@
                                 <input type="number" id="offPlanFiber" value="0" min="0"
                                     class="flex-1 p-2 border border-slate-300 rounded-lg bg-white text-sm text-center focus:outline-none focus:ring-2 focus:ring-orange-300">
                             </div>
+                            <label class="flex items-center gap-2 text-xs text-slate-600 mb-2"><input id="offPlanSave" type="checkbox"> Save as an option for next time (needs a name above)</label>
                             <div class="flex gap-2">
                                 <button onclick="saveOffPlanMeal('${m.name}')" class="flex-1 py-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold rounded-lg transition-colors">Save</button>
                                 <button onclick="skipOffPlanNote('${m.name}')" class="flex-1 py-1.5 border border-slate-200 text-slate-500 text-xs font-semibold rounded-lg hover:bg-slate-100 transition-colors">Skip note</button>
                             </div>
                         </div>`);
+                } else if (optionForm?.mode === 'log' && optionForm.meal === m.name) {
+                    active.push(optionFormHtml());
                 } else {
-                    const btnCls = 'flex-1 py-1.5 rounded-lg border-2 border-slate-200 text-xs font-semibold text-slate-500 transition-colors whitespace-nowrap';
-                    const off = `<button onclick="startOffPlanEntry('${m.name}')" class="${btnCls} hover:border-red-300 hover:text-red-500">✗ Off plan</button>`;
-                    const variants = hasVariants(m.name, dateStr);
-                    const on = variants
-                        ? Object.entries(LUNCH_PROTEINS).map(([v, label]) =>
-                            `<button onclick="saveMealLog('${m.name}',true,{variant:'${v}'})" class="${btnCls} hover:border-emerald-300 hover:text-emerald-600">✓ ${label}</button>`).join('')
-                        : `<button onclick="saveMealLog('${m.name}',true)" class="${btnCls} hover:border-emerald-300 hover:text-emerald-600">✓ On plan</button>`;
+                    const off = `<button onclick="startOffPlanEntry('${m.name}')" class="${btnBase} border-slate-200 text-slate-500 hover:border-red-300 hover:text-red-500">✗ Off plan</button>`;
+                    const btns = optionButtons(m.name, o => `logOption('${o.id}')`, `openOptionForm('${m.name}')`) + off;
                     const isActive = hour >= m.start;
                     const cardCls  = isActive ? 'bg-white border-slate-200 shadow-sm' : 'bg-slate-50 border-slate-200';
-                    const title    = `<p class="text-sm font-semibold ${isActive ? 'text-slate-800' : 'text-slate-600'}">${m.name}</p>
-                                      <p class="text-xs text-slate-400">${fmt(m.start)}–${fmt(m.end)}</p>`;
-                    const card = variants
-                        ? `<div class="p-3 border rounded-xl ${cardCls}">
-                                <div class="mb-2">${title}</div>
-                                <div class="flex gap-2">${on}${off}</div>
-                            </div>`
-                        : `<div class="flex items-center gap-3 p-3 border rounded-xl ${cardCls}">
-                                <div class="flex-1 min-w-0">${title}</div>
-                                <div class="flex gap-2 shrink-0">${on}${off}</div>
-                            </div>`;
-                    (isActive ? active : future).push(card);
+                    (isActive ? active : future).push(`
+                        <div class="p-3 border rounded-xl ${cardCls}">
+                            <div class="mb-2">
+                                <p class="text-sm font-semibold ${isActive ? 'text-slate-800' : 'text-slate-600'}">${m.name}</p>
+                                <p class="text-xs text-slate-400">${fmt(m.start)}–${fmt(m.end)}</p>
+                            </div>
+                            <div class="flex flex-wrap gap-2">${btns}</div>
+                        </div>`);
                 }
             });
 
@@ -391,7 +429,7 @@
                 <div class="p-3 bg-white rounded-xl border border-slate-200 shadow-sm">
                     <p class="text-sm font-semibold text-slate-800 mb-2">Log unplanned calories</p>
                     <div class="flex gap-2 items-center">
-                        <input type="text" id="extraCalNote" placeholder="What was it?" class="flex-1 p-2 border border-slate-300 rounded-lg bg-slate-50 text-sm focus:outline-none focus:ring-2 focus:ring-orange-300">
+                        <input type="text" id="extraCalNote" placeholder="What was it?" class="flex-1 min-w-0 p-2 border border-slate-300 rounded-lg bg-slate-50 text-sm focus:outline-none focus:ring-2 focus:ring-orange-300">
                         <input type="number" id="extraCalAmount" placeholder="cal" min="1" class="w-16 p-2 border border-slate-300 rounded-lg bg-slate-50 text-center text-sm focus:outline-none focus:ring-2 focus:ring-orange-300">
                         <button onclick="saveExtraCals()" class="px-3 py-2 bg-orange-500 hover:bg-orange-600 text-white text-sm font-medium rounded-lg transition-colors">Add</button>
                     </div>
@@ -429,34 +467,97 @@
             if (future.length) upNextHtml += divider + future.join('');
             if (!upNextHtml)   upNextHtml = '<p class="text-sm text-slate-400 italic text-center py-6">All done for today!</p>';
 
-            // Preserve any in-progress input values across re-render
-            const prevSleep      = document.getElementById('sleepInput')?.value;
-            const prevWeight     = document.getElementById('weightInput')?.value;
-            const prevOffPlan        = document.getElementById('offPlanInput')?.value;
-            const prevOffPlanCal     = document.getElementById('offPlanCal')?.value;
-            const prevOffPlanProtein = document.getElementById('offPlanProtein')?.value;
-            const prevOffPlanFiber   = document.getElementById('offPlanFiber')?.value;
-            const prevExtraNote  = document.getElementById('extraCalNote')?.value;
-            const prevExtraAmt   = document.getElementById('extraCalAmount')?.value;
-
-            const upnextList       = document.getElementById('upnext-list');
-            const completedList    = document.getElementById('completed-list');
-            const completedSection = document.getElementById('completed-section');
-
-            upnextList.innerHTML    = upNextHtml;
-            completedList.innerHTML = done.join('');
-            completedSection.classList.toggle('hidden', done.length === 0);
-
-            if (prevSleep     && document.getElementById('sleepInput'))     document.getElementById('sleepInput').value     = prevSleep;
-            if (prevWeight    && document.getElementById('weightInput'))    document.getElementById('weightInput').value    = prevWeight;
-            if (prevOffPlan        && document.getElementById('offPlanInput'))    document.getElementById('offPlanInput').value    = prevOffPlan;
-            if (prevOffPlanCal     && document.getElementById('offPlanCal'))      document.getElementById('offPlanCal').value      = prevOffPlanCal;
-            if (prevOffPlanProtein && document.getElementById('offPlanProtein'))  document.getElementById('offPlanProtein').value  = prevOffPlanProtein;
-            if (prevOffPlanFiber   && document.getElementById('offPlanFiber'))    document.getElementById('offPlanFiber').value    = prevOffPlanFiber;
-            if (prevExtraNote && document.getElementById('extraCalNote'))   document.getElementById('extraCalNote').value   = prevExtraNote;
-            if (prevExtraAmt  && document.getElementById('extraCalAmount')) document.getElementById('extraCalAmount').value = prevExtraAmt;
+            preserveInputs(document.getElementById('tab-today'), () => {
+                document.getElementById('upnext-list').innerHTML    = upNextHtml;
+                document.getElementById('completed-list').innerHTML = done.join('');
+                document.getElementById('completed-section').classList.toggle('hidden', done.length === 0);
+            });
 
             renderTodayStats(dateStr, getActualTDEE(dateStr));
+        }
+
+        // Re-rendering replaces inputs; carry over anything typed (and checkbox states) by element id.
+        function preserveInputs(container, render) {
+            const saved = [...(container?.querySelectorAll('input[id]') ?? [])]
+                .map(el => [el.id, el.type === 'checkbox' ? el.checked : el.value]);
+            render();
+            for (const [id, v] of saved) {
+                const el = document.getElementById(id);
+                if (!el) continue;
+                if (el.type === 'checkbox') el.checked = v;
+                else if (v !== '') el.value = v;
+            }
+        }
+
+        // ── Plan tab: meal options ──
+        function renderPlanTab() {
+            const el = document.getElementById('plan-meals');
+            if (!el) return;
+            const date = todayStr();
+            const fmtRange = ([a, b], unit) => a === b ? `${a.toLocaleString('en-US')}${unit}` : `${a.toLocaleString('en-US')}–${b.toLocaleString('en-US')}${unit}`;
+            const action = (onclick, label, hover) => `<button onclick="${onclick}" class="text-[11px] text-slate-400 ${hover} transition-colors">${label}</button>`;
+
+            const sections = OPTION_MEALS.map(meal => {
+                const id    = meal.toLowerCase();
+                const opts  = optionsFor(meal, currentOptions, hiddenOptions);
+                const onPlanMacros = opts.filter(o => o.onPlan).map(o => optionMacros(o, date));
+                let summary;
+                if (meal === 'Snack') summary = '×2 per day · 1 protein + 1 fiber';
+                else if (onPlanMacros.length === 1) summary = `~${macroText(onPlanMacros[0])}`;
+                else if (onPlanMacros.length) {
+                    const cals = onPlanMacros.map(m => m.cal);
+                    summary = `${onPlanMacros.length} options · ${fmtRange([Math.min(...cals), Math.max(...cals)], ' cal')}`;
+                } else summary = 'no options';
+
+                const rows = opts.map(o => {
+                    const actions = o.builtin
+                        ? action(`hideOption('${o.id}')`, 'Hide', 'hover:text-rose-500')
+                        : action(`openPlanOptionForm('${meal}','${o.id}')`, 'Edit', 'hover:text-indigo-600') + action(`deleteOption('${o.id}')`, 'Remove', 'hover:text-rose-500');
+                    return `<div class="flex items-start justify-between gap-3">
+                        <div class="min-w-0">
+                            <p class="text-xs text-slate-700">${escapeHtml(o.name)}${o.onPlan ? '' : ' <span class="text-[10px] font-semibold text-orange-500">off plan</span>'}</p>
+                            ${o.detail ? `<p class="text-[11px] text-slate-400">${o.detail}</p>` : ''}
+                            <p class="text-[11px] text-slate-400">${macroText(optionMacros(o, date))}</p>
+                        </div>
+                        <div class="flex gap-2 shrink-0 pt-0.5">${actions}</div>
+                    </div>`;
+                }).join('');
+                const hiddenBuiltins = BUILTIN_OPTIONS.filter(o => o.meal === meal && hiddenOptions.has(o.id));
+                const hiddenHtml = hiddenBuiltins.length
+                    ? `<p class="text-[11px] text-slate-400">Hidden: ${hiddenBuiltins.map(o => `${escapeHtml(o.name)} ${action(`restoreOption('${o.id}')`, '(restore)', 'hover:text-emerald-600')}`).join(', ')}</p>` : '';
+                const form = optionForm?.mode === 'plan' && optionForm.meal === meal
+                    ? optionFormHtml()
+                    : `<button onclick="openPlanOptionForm('${meal}')" class="text-xs font-semibold text-emerald-600 hover:text-emerald-700">+ Add option</button>`;
+                const note = MEAL_NOTES[meal] ? `<p class="text-[11px] text-slate-500">${MEAL_NOTES[meal]}</p>` : '';
+                const open = openPlanSections.has(id);
+                return `<div class="border border-slate-100 rounded-xl overflow-hidden">
+                    <button onclick="togglePlan('${id}')" class="w-full flex justify-between items-center p-3 text-left hover:bg-slate-50 transition-colors">
+                        <span class="text-sm font-semibold text-slate-800">${meal === 'Snack' ? 'Snacks' : meal}</span>
+                        <div class="flex items-center gap-2 shrink-0 ml-3">
+                            <span class="text-xs text-slate-400">${summary}</span>
+                            <span id="plan-chevron-${id}" class="text-slate-300 text-[10px] transition-transform duration-200" style="transform:${open ? 'rotate(180deg)' : 'none'}">▼</span>
+                        </div>
+                    </button>
+                    <div id="plan-detail-${id}" class="${open ? '' : 'hidden'} px-3 pb-3 pt-2 border-t border-slate-100 bg-slate-50/50 space-y-2">${note}${rows}${hiddenHtml}${form}</div>
+                </div>`;
+            });
+
+            const r = planRange(date, currentOptions, hiddenOptions);
+            preserveInputs(el, () => {
+                el.innerHTML = sections.join('') + `
+                    <div class="bg-slate-50 rounded-xl p-3 border border-slate-200">
+                        <div class="flex justify-between items-center">
+                            <span class="text-sm font-bold text-slate-800">Daily total <span class="text-xs font-normal text-slate-400">(min–max, on-plan options)</span></span>
+                            <div class="text-right shrink-0 ml-3">
+                                <span class="text-sm font-bold text-slate-800">${fmtRange(r.cal, ' cal')}</span>
+                                <span class="text-xs text-slate-500 block">${fmtRange(r.protein, 'g protein')}</span>
+                                <span class="text-xs text-slate-500 block">${fmtRange(r.fiber, 'g fiber')}</span>
+                            </div>
+                        </div>
+                    </div>`;
+            });
+            const goal = document.getElementById('goal-cal-range');
+            if (goal) goal.textContent = fmtRange(r.cal, '');
         }
 
         // ── App init ───────────────────────────────────────────────
@@ -465,6 +566,7 @@
             updateMonthlySummary([]);
             renderWeightChart([]);
             renderTodayTab();
+            renderPlanTab();
             setInterval(() => renderTodayTab(), 60000);
         }
 
@@ -645,6 +747,7 @@
             unsubscribers.forEach(fn => fn());
             unsubscribers = [];
 
+            const loaded = { meals: false, snacks: false, options: false, imported: false };
             let dietLogs = [], workoutLogs = [], legacyLogs = [], sleepLogs = [], weightLogs = [], workoutCheckLogs = [], mealLogs = [], snackLogs = [], extraCalLogs = [];
             const refresh = () => {
                 currentLogs = [...dietLogs, ...workoutLogs, ...legacyLogs, ...sleepLogs, ...weightLogs, ...workoutCheckLogs]
@@ -652,7 +755,7 @@
                 currentMealLogs = mealLogs;
                 currentSnackLogs = snackLogs;
                 currentExtraCals = extraCalLogs;
-                for (const [fn, arg] of [[renderCalendar, currentLogs], [updateMonthlySummary, currentLogs], [renderWeightChart, currentLogs], [renderWeeklySummary, undefined], [renderTodayTab, undefined]]) {
+                for (const [fn, arg] of [[renderCalendar, currentLogs], [updateMonthlySummary, currentLogs], [renderWeightChart, currentLogs], [renderWeeklySummary, undefined], [renderTodayTab, undefined], [renderPlanTab, undefined]]) {
                     try { arg !== undefined ? fn(arg) : fn(); } catch(e) { console.error(fn.name + ':', e); }
                 }
                 if (_activeModal && !_dayEditState) {
@@ -698,39 +801,130 @@
             unsubscribers.push(onSnapshot(q('sleep_logs'),     s => { sleepLogs        = s.docs.map(d => normDoc(d, 'sleep')); refresh(); }));
             unsubscribers.push(onSnapshot(q('weight_logs'),    s => { weightLogs       = s.docs.map(d => normDoc(d, 'weight')); refresh(); }));
             unsubscribers.push(onSnapshot(q('workout_checks'), s => { workoutCheckLogs = s.docs.map(d => normDoc(d, d.data().type ?? 'workout_check')); refresh(); }));
-            unsubscribers.push(onSnapshot(q('meal_logs'),      s => { mealLogs         = s.docs.map(d => normDoc(d)); refresh(); }));
-            unsubscribers.push(onSnapshot(q('snack_logs'),     s => { snackLogs        = s.docs.map(d => normDoc(d, 'snack')); refresh(); }));
+            unsubscribers.push(onSnapshot(q('meal_logs'),      s => { mealLogs         = s.docs.map(d => normDoc(d)); loaded.meals = true; refresh(); importOptionsOnce(); }));
+            unsubscribers.push(onSnapshot(q('snack_logs'),     s => { snackLogs        = s.docs.map(d => normDoc(d, 'snack')); loaded.snacks = true; refresh(); importOptionsOnce(); }));
             unsubscribers.push(onSnapshot(q('extra_cal_logs'), s => { extraCalLogs     = s.docs.map(d => normDoc(d, 'extra_cal')); refresh(); }));
+            // meal_options holds three kinds of docs: custom options, "hidden" markers for built-ins, and one import marker.
+            unsubscribers.push(onSnapshot(q('meal_options'),   s => {
+                const docs = s.docs.map(d => ({ id: d.id, ...d.data() }));
+                currentOptions = docs.filter(d => d.kind === 'option').map(d => ({ ...d, builtin: false }));
+                hiddenOptions  = new Set(docs.filter(d => d.kind === 'hidden').map(d => d.optionId));
+                loaded.imported = docs.some(d => d.kind === 'meta' && d.imported);
+                loaded.options  = true;
+                refresh();
+                importOptionsOnce();
+            }));
+
+            // One time only: turn what you've eaten before into saved options. Past logs are not changed.
+            let importing = false;
+            async function importOptionsOnce() {
+                if (importing || loaded.imported || !loaded.options || !loaded.meals || !loaded.snacks) return;
+                importing = true;
+                const existing = new Set(currentOptions.map(o => `${o.meal}|${o.name.toLowerCase()}`));
+                const found = optionsFromHistory(mealLogs, snackLogs).filter(o => !existing.has(`${o.meal}|${o.name.toLowerCase()}`));
+                const ok = await dbOp(async () => {
+                    for (const o of found) {
+                        const data = { kind: 'option', ...o, userId: uid, timestamp: serverTimestamp() };
+                        validateWrite('meal_options', data);
+                        await setDoc(doc(db, 'meal_options', optionDocId(uid, o.meal, o.name)), data);
+                    }
+                    await setDoc(doc(db, 'meal_options', `${uid}_options_meta`), { kind: 'meta', imported: true, userId: uid, timestamp: serverTimestamp() });
+                });
+                if (ok && found.length) showToast(`Added ${found.length} option${found.length === 1 ? '' : 's'} from your history — see the Plan tab`);
+                if (!ok) importing = false;
+            }
         }
 
-        window.saveMealLog = async (mealName, followed, { notes = '', cal = null, protein = null, fiber = null, variant = null } = {}) => {
+        window.saveMealLog = async (mealName, followed, { notes = '', cal = null, protein = null, fiber = null, variant = null, optionId = null, optionName = null } = {}) => {
             if (!currentUser) return;
             const dateStr = todayStr();
             const docId   = `${currentUser.uid}_${dateStr}_${mealName.replace(/\s+/g,'_')}`;
-            const macros  = mealMacros({ meal: mealName, date: dateStr, followed, variant: variant ?? undefined, cal: cal ?? undefined, protein: protein ?? undefined, fiber: fiber ?? undefined });
+            const macros  = mealMacros({ meal: mealName, date: dateStr, followed, variant: variant ?? undefined, optionId: optionId ?? undefined, cal: cal ?? undefined, protein: protein ?? undefined, fiber: fiber ?? undefined });
             const data    = { meal: mealName, date: dateStr, followed, notes, userId: currentUser.uid, timestamp: serverTimestamp(), ...macros };
-            if (variant) data.variant = variant;
+            if (variant)    data.variant    = variant;
+            if (optionId)   data.optionId   = optionId;
+            if (optionName) data.optionName = optionName;
             const ref = doc(db, 'meal_logs', docId);
             await dbOp(async () => {
                 validateWrite('meal_logs', data);
                 await setDoc(ref, data);
-                const label = followed ? `${mealName}${variant ? ' · ' + LUNCH_PROTEINS[variant] : ''} ✓` : `${mealName} logged`;
+                const label = followed ? `${mealName}${optionName ? ' · ' + optionName : ''} ✓` : `${mealName} logged`;
                 showToast(label, () => deleteDoc(ref));
             });
         };
 
-        window.startOffPlanEntry = (mealName) => { offPlanPendingMeal = mealName; renderTodayTab(); };
+        // Logs a saved option (built-in or custom) as today's meal. Custom options store a copy of their macros.
+        window.logOption = async (idOrOption) => {
+            const o = typeof idOrOption === 'string' ? findOption(idOrOption) : idOrOption;
+            if (!o) return;
+            const macros = o.builtin ? {} : { cal: o.cal, protein: o.protein, fiber: o.fiber };
+            await saveMealLog(o.meal, o.onPlan, { ...macros, variant: o.variant, optionId: o.id, optionName: o.name, notes: o.onPlan ? '' : o.name });
+        };
+
+        window.startOffPlanEntry = (mealName) => { offPlanPendingMeal = mealName; optionForm = null; renderTodayTab(); };
 
         window.saveOffPlanMeal = async (mealName) => {
             const notes   = document.getElementById('offPlanInput')?.value.trim() ?? '';
-            const num     = id => { const v = parseInt(document.getElementById(id)?.value); return isFinite(v) && v >= 0 ? v : null; };
+            const num     = id => { const v = parseFloat(document.getElementById(id)?.value); return isFinite(v) && v >= 0 ? v : null; };
+            const keep    = document.getElementById('offPlanSave')?.checked;
+            const macros  = { cal: num('offPlanCal'), protein: num('offPlanProtein'), fiber: num('offPlanFiber') };
+            if (keep && !notes) return showToast('Add a name to save it as an option.');
             offPlanPendingMeal = null;
-            await saveMealLog(mealName, false, { notes, cal: num('offPlanCal'), protein: num('offPlanProtein'), fiber: num('offPlanFiber') });
+            if (keep) {
+                const opt = await saveOption({ meal: mealName, name: notes, cal: macros.cal ?? planFor(mealName, todayStr()).cal, protein: macros.protein ?? 0, fiber: macros.fiber ?? 0, onPlan: false });
+                if (opt) return logOption(opt);
+            }
+            await saveMealLog(mealName, false, { notes, ...macros });
         };
 
         window.skipOffPlanNote = async (mealName) => {
             offPlanPendingMeal = null;
             await saveMealLog(mealName, false);
+        };
+
+        // ── Saved options ──
+        async function saveOption({ id, meal, name, cal, protein, fiber, onPlan }) {
+            if (!currentUser) return null;
+            const clash = optionsFor(meal, currentOptions).find(o => o.name.toLowerCase() === name.toLowerCase() && o.id !== id);
+            if (clash) { showToast(`"${name}" is already an option`); return null; }
+            const optId = id ?? optionDocId(currentUser.uid, meal, name);
+            const data  = { kind: 'option', meal, name, cal, protein, fiber, onPlan, userId: currentUser.uid, timestamp: serverTimestamp() };
+            const ok = await dbOp(async () => {
+                validateWrite('meal_options', data);
+                await setDoc(doc(db, 'meal_options', optId), data);
+            });
+            return ok ? { ...data, id: optId, builtin: false } : null;
+        }
+
+        const rerenderForms = () => { renderTodayTab(); renderPlanTab(); };
+        window.openOptionForm     = (meal, slot) => { optionForm = { meal, slot, mode: 'log' }; offPlanPendingMeal = null; rerenderForms(); };
+        window.openPlanOptionForm = (meal, editId) => { optionForm = { meal, mode: 'plan', editId }; rerenderForms(); };
+        window.closeOptionForm    = () => { optionForm = null; rerenderForms(); };
+
+        window.submitOptionForm = async () => {
+            const f = optionForm;
+            if (!f) return;
+            const val  = id => document.getElementById(id)?.value.trim() ?? '';
+            const num  = id => { const v = parseFloat(val(id)); return isFinite(v) && v >= 0 ? v : null; };
+            const name = val('of_name');
+            const cal  = num('of_cal');
+            if (!name) return showToast('Give the option a name.');
+            if (cal == null) return showToast('Enter the calories.');
+            const opt = await saveOption({ id: f.editId, meal: f.meal, name, cal, protein: num('of_protein') ?? 0, fiber: num('of_fiber') ?? 0, onPlan: !!document.getElementById('of_onplan')?.checked });
+            if (!opt) return;
+            optionForm = null;
+            if (f.mode === 'log') await (f.meal === 'Snack' ? saveSnackLog(f.slot, opt) : logOption(opt));
+            else showToast(`${f.editId ? 'Updated' : 'Added'} ${name}`);
+            rerenderForms();
+        };
+
+        const hiddenDocId = id => `${currentUser.uid}_hidden_${slugify(id)}`;
+        window.hideOption = id => currentUser && dbOp(() => setDoc(doc(db, 'meal_options', hiddenDocId(id)), { kind: 'hidden', optionId: id, userId: currentUser.uid }));
+        window.restoreOption = id => currentUser && dbOp(() => deleteDoc(doc(db, 'meal_options', hiddenDocId(id))));
+        window.deleteOption = id => {
+            const o = findOption(id);
+            if (!o || o.builtin || !confirm(`Remove "${o.name}"? Days you already logged keep their numbers.`)) return;
+            return dbOp(() => deleteDoc(doc(db, 'meal_options', id)));
         };
 
         window.saveExtraCals = async () => {
@@ -748,17 +942,18 @@
             });
         };
 
-        window.saveSnackLog = async (slot, food) => {
+        window.saveSnackLog = async (slot, idOrOption) => {
             if (!currentUser) return;
+            const o = typeof idOrOption === 'string' ? findOption(idOrOption) : idOrOption;
+            if (!o) return;
             const dateStr = todayStr();
             const docId   = `${currentUser.uid}_${dateStr}_snack${slot}`;
             const ref = doc(db, 'snack_logs', docId);
             await dbOp(async () => {
-                const { cal, protein, fiber } = snackMacros({ food });
-                const snackData = { slot, food, cal, protein, fiber, date: dateStr, userId: currentUser.uid, timestamp: serverTimestamp() };
+                const snackData = { slot, food: o.name, optionId: o.id, ...optionMacros(o, dateStr), date: dateStr, userId: currentUser.uid, timestamp: serverTimestamp() };
                 validateWrite('snack_logs', snackData);
                 await setDoc(ref, snackData);
-                showToast(`Snack ${slot}: ${food}`, () => deleteDoc(ref));
+                showToast(`Snack ${slot}: ${o.name}`, () => deleteDoc(ref));
             });
         };
 
@@ -934,7 +1129,7 @@
                     addRow('Daily Drink', drinkLabel(ml), true);
                 } else {
                     const { cal: mCal, protein: mPro, fiber: mFib } = mealMacros(ml);
-                    const mStatus = ml.followed ? `On plan${variantSuffix(ml)}` : 'Off plan';
+                    const mStatus = ml.followed ? `On plan${optionSuffix(ml)}` : 'Off plan';
                     const mProStr = !ml.followed ? `${mPro ? ` · ${mPro}g protein` : ''}${mFib ? ` · ${mFib}g fiber` : ''}` : '';
                     const mEditFn = !ml.followed ? `editDayRow('meal','${ml.id}',${year},${month},${day})` : null;
                     addRow(m.name, `${mStatus} · ${mCal} cal${mProStr}`, ml.followed, mEditFn);

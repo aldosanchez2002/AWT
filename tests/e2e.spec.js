@@ -93,7 +93,7 @@ test('Plan tab shows calorie targets', async ({ page }) => {
     await page.locator('#tab-btn-plan').click();
     const plan = page.locator('#tab-plan');
     await expect(plan.getByText(/~680 cal/)).toBeVisible(); // Breakfast
-    await expect(plan.getByText(/~730 cal/)).toBeVisible(); // Lunch
+    await expect(plan.getByText(/3 options · 715–795 cal/)).toBeVisible(); // Lunch
     await expect(plan.getByText(/~555 cal/)).toBeVisible(); // Dinner
 });
 

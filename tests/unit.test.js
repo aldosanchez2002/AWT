@@ -8,6 +8,7 @@ import {
     PROTEIN_TARGET, MEAL_CALS, DRINK_OPTIONS, SNACK_OPTIONS, WORKOUTS, BASE_TDEE,
     dateKey, ymd, padDate, normalizeLog, planFor, mealMacros, snackMacros, calcDayTotals, tdeeFor,
     meetsProteinTarget, fmtNet, average, validateWrite,
+    optionsFor, optionMacros, planRange, optionsFromHistory, optionDocId,
 } from '../js/logic.js';
 
 const D = '2026-12-02';
@@ -210,5 +211,70 @@ describe('validateWrite', () => {
     test('workout type must be known', () => {
         assert.doesNotThrow(() => validateWrite('workout_checks', { workoutType: 'walk', date: D, userId: 'u1' }));
         assert.throws(() => validateWrite('workout_checks', { workoutType: 'yoga', date: D, userId: 'u1' }), /unknown workoutType/);
+    });
+});
+
+describe('meal options', () => {
+    const shake = { id: 'u_opt_Breakfast_protein-shake', meal: 'Breakfast', name: 'Protein Shake', cal: 300, protein: 36, fiber: 0, onPlan: true };
+    const pizza = { id: 'u_opt_Lunch_pizza', meal: 'Lunch', name: 'Pizza', cal: 1200, protein: 40, fiber: 3, onPlan: false };
+
+    test('built-ins plus custom options, on-plan first', () => {
+        assert.deepEqual(optionsFor('Breakfast', [shake]).map(o => o.name), ['Eggs + salmon', 'Protein Shake']);
+        assert.deepEqual(optionsFor('Lunch', [pizza]).map(o => o.name), ['Chicken', 'Salmon', 'Beef', 'Pizza']);
+    });
+    test('hidden options are left out', () => {
+        assert.deepEqual(optionsFor('Snack', [], new Set(['b:Snack:1 Oreo'])).some(o => o.name === '1 Oreo'), false);
+    });
+    test('built-in macros follow the plan date; custom use their own', () => {
+        const chicken = optionsFor('Lunch')[0];
+        assert.equal(optionMacros(chicken, '2026-12-01').cal, 790);
+        assert.equal(optionMacros(chicken, '2026-12-05').cal, 715);
+        assert.deepEqual(optionMacros(shake, '2026-12-05'), { cal: 300, protein: 36, fiber: 0 });
+    });
+    test('a logged custom option keeps the macros it was logged with', () => {
+        const log = { meal: 'Breakfast', date: '2026-12-05', followed: true, optionId: shake.id, cal: 280, protein: 30, fiber: 1 };
+        assert.deepEqual(mealMacros(log), { cal: 280, protein: 30, fiber: 1 });
+    });
+    test('a logged custom snack keeps its stored macros', () => {
+        assert.deepEqual(snackMacros({ food: 'Banana', optionId: 'u_opt_Snack_banana', cal: 105, protein: 1, fiber: 3 }), { cal: 105, protein: 1, fiber: 3 });
+    });
+    test('daily range ignores off-plan options and widens with on-plan ones', () => {
+        const base = planRange('2026-12-05');
+        assert.deepEqual(base, { cal: [2000, 2270], protein: [151, 188], fiber: [36, 44] });
+        assert.deepEqual(planRange('2026-12-05', [pizza]), base);
+        assert.equal(planRange('2026-12-05', [shake]).cal[0], 2000 - 680 + 300);
+    });
+    test('option doc ids are stable slugs', () => {
+        assert.equal(optionDocId('u', 'Breakfast', ' Veggie Sandwich! '), 'u_opt_Breakfast_veggie-sandwich');
+    });
+    test('validateWrite checks option docs', () => {
+        assert.doesNotThrow(() => validateWrite('meal_options', { ...shake, userId: 'u' }));
+        assert.throws(() => validateWrite('meal_options', { ...shake, onPlan: 'yes', userId: 'u' }), /must be boolean/);
+    });
+});
+
+describe('optionsFromHistory', () => {
+    test('named off-plan meals, old drinks and retired snacks become options', () => {
+        const meals = [
+            { meal: 'Lunch', followed: false, notes: 'Pizza', cal: 1200, protein: 40, date: D, timestamp: 1 },
+            { meal: 'Lunch', followed: false, notes: 'pizza', cal: 1100, protein: 38, date: D, timestamp: 2 },
+            { meal: 'Dinner', followed: false, notes: '', cal: 900, date: D },
+            { meal: 'Breakfast', followed: true, date: D },
+            { meal: 'After-dinner shake', choice: 'shake', date: D },
+            { meal: 'After-dinner shake', choice: 'latte', date: D },
+            { meal: 'After-dinner shake', choice: 'skip', date: D },
+        ];
+        const snacks = [{ food: 'Banana', cal: 105, protein: 1, fiber: 3 }, { food: 'Apple' }];
+        const found = optionsFromHistory(meals, snacks);
+        const by = Object.fromEntries(found.map(o => [`${o.meal}|${o.name}`, o]));
+        assert.equal(found.length, 4);
+        assert.equal(by['Lunch|pizza'].cal, 1100);            // latest wins, case-insensitive
+        assert.equal(by['Lunch|pizza'].onPlan, false);
+        assert.equal(by['Breakfast|Protein Shake'].protein, 36);
+        assert.equal(by['Snack|Vanilla Latte'].onPlan, false);
+        assert.equal(by['Snack|Banana'].fiber, 3);
+    });
+    test('names matching a built-in are skipped', () => {
+        assert.equal(optionsFromHistory([{ meal: 'Lunch', followed: false, notes: 'Chicken', cal: 700 }]).length, 0);
     });
 });
