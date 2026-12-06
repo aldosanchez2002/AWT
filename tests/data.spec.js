@@ -192,6 +192,32 @@ test('same name with different macros is saved alongside the old one', async ({ 
     expect(Object.values(await docs(page, 'meal_options')).filter(o => o.name?.startsWith('Pizza')).map(o => o.cal).sort()).toEqual([1200, 900]);
 });
 
+test('food can be added to a past day from the day details', async ({ page }) => {
+    await openApp(page, HISTORY);
+    await converted(page);
+    const modal = await openDec2(page);
+    await modal.getByRole('button', { name: '+ Add food' }).click();
+    await modal.getByRole('button', { name: 'Dinner', exact: true }).click();
+    await modal.getByRole('button', { name: '+ New' }).click();
+    await expect(modal).toContainText('New option · Dinner · Dec 2');
+    await page.fill('#of_name', 'Oikos Triple Zero yogurt');
+    await page.fill('#of_cal', '90');
+    await page.fill('#of_protein', '15');
+    await page.fill('#of_fiber', '0');
+    await page.getByRole('button', { name: 'Save & log' }).click();
+    await expect(modal).toContainText(`Consumed ${DEC_2_CALORIES + 90}`);
+    const log = Object.values(await docs(page, 'eat_logs')).find(l => l.date === '2026-12-02' && l.slot === 'Dinner' && !l.optionId.includes('pizza'));
+    expect(log).toBeTruthy();
+    // today is untouched
+    expect(Object.values(await docs(page, 'eat_logs')).filter(l => l.date === '2026-12-05')).toHaveLength(0);
+
+    // and an existing option can be added with one tap
+    await modal.getByRole('button', { name: '+ Add food' }).click();
+    await modal.getByRole('button', { name: 'Snack', exact: true }).click();
+    await modal.getByRole('button', { name: '✓ Apple' }).click();
+    await expect(modal).toContainText(`Consumed ${DEC_2_CALORIES + 90 + 95}`);
+});
+
 // ── Workouts ──
 const WORKOUT_HISTORY = {
     workout_checks: {

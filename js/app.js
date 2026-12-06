@@ -92,13 +92,15 @@
         const eatTime = l => getLogDate(l.timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
         // Buttons for the options offered at a slot, plus "+ New" (and "✗ Off plan" for main meals).
-        function optionButtons(slot) {
+        // `date` is set when adding to a past day from the day details; otherwise it's today.
+        function optionButtons(slot, date = '') {
+            const d = date ? `,'${date}'` : '';
             // "Something else" is for unplanned food: no suggestions, just a way to record it.
-            if (slot === 'Extra') return `<button onclick="openOptionForm('Extra')" class="${btnBase} border-dashed border-slate-300 text-slate-500 hover:text-slate-700">+ Log something</button>`;
+            if (slot === 'Extra') return `<button onclick="openOptionForm('Extra',false${d})" class="${btnBase} border-dashed border-slate-300 text-slate-500 hover:text-slate-700">+ Log something</button>`;
             const btns = optionsForSlot(slot, currentOptions, currentEats).map(o =>
-                `<button onclick="logEat('${slot}','${o.id}')" class="${btnBase} border-slate-200 text-slate-500 hover:border-emerald-300 hover:text-emerald-600">✓ ${escapeHtml(o.name)}</button>`);
-            btns.push(`<button onclick="openOptionForm('${slot}')" class="${btnBase} border-dashed border-slate-300 text-slate-400 hover:text-slate-600">+ New</button>`);
-            if (MEAL_SLOTS.includes(slot)) btns.push(`<button onclick="openOptionForm('${slot}',false)" class="${btnBase} border-slate-200 text-slate-500 hover:border-red-300 hover:text-red-500">✗ Off plan</button>`);
+                `<button onclick="logEat('${slot}','${o.id}',null${d})" class="${btnBase} border-slate-200 text-slate-500 hover:border-emerald-300 hover:text-emerald-600">✓ ${escapeHtml(o.name)}</button>`);
+            btns.push(`<button onclick="openOptionForm('${slot}',true${d})" class="${btnBase} border-dashed border-slate-300 text-slate-400 hover:text-slate-600">+ New</button>`);
+            if (MEAL_SLOTS.includes(slot)) btns.push(`<button onclick="openOptionForm('${slot}',false${d})" class="${btnBase} border-slate-200 text-slate-500 hover:border-red-300 hover:text-red-500">✗ Off plan</button>`);
             return btns.join('');
         }
 
@@ -112,7 +114,7 @@
                     <input id="${id}" type="${type}" value="${value ?? ''}" ${attrs} class="w-full p-1.5 border border-slate-300 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300"></label>`;
             const mealBoxes = SLOT_NAMES.map(m =>
                 `<label class="inline-flex items-center gap-1 text-xs text-slate-600"><input id="of_meal_${m}" type="checkbox" ${meals.includes(m) ? 'checked' : ''}> ${m}</label>`).join('');
-            const title = o ? `Edit ${escapeHtml(o.name)}` : f.slot === 'Extra' ? 'Something else' : `New option${f.slot ? ` · ${f.slot}` : ''}`;
+            const title = (o ? `Edit ${escapeHtml(o.name)}` : f.slot === 'Extra' ? 'Something else' : `New option${f.slot ? ` · ${f.slot}` : ''}`) + (f.date ? ` · ${shortDate(f.date)}` : '');
             return `<div class="p-3 ${onPlan ? 'bg-emerald-50 border-emerald-200' : 'bg-orange-50 border-orange-200'} border rounded-xl space-y-2">
                 <p class="text-xs font-bold ${onPlan ? 'text-emerald-700' : 'text-orange-700'} uppercase tracking-wide">${title}</p>
                 ${field('of_name', 'What is it?', 'text', escapeHtml(o?.name ?? ''), `placeholder="${onPlan ? 'e.g. Veggie sandwich' : 'e.g. Pizza, 2 slices'}" autocomplete="off"${f.mode === 'log' ? ' oninput="suggestOptions(this.value)"' : ''}`)}
@@ -370,7 +372,7 @@
                 const isActive = !timed || hour >= slot.start;
                 const title    = slot.name === 'Snack' ? `Snack ${logged.length + 1}` : slot.name === 'Extra' ? 'Something else' : slot.name;
                 const sub      = timed ? `${fmt(slot.start)}–${fmt(slot.end)}` : slot.name === 'Extra' ? 'Unplanned food or drinks' : '';
-                const body     = optionForm?.mode === 'log' && optionForm.slot === slot.name
+                const body     = optionForm?.mode === 'log' && !optionForm.date && optionForm.slot === slot.name
                     ? optionFormHtml()
                     : `<div class="flex flex-wrap gap-2">${optionButtons(slot.name)}</div>`;
                 (isActive ? active : future).push(`
@@ -420,7 +422,7 @@
                 document.getElementById('completed-section').classList.toggle('hidden', done.length === 0);
             });
             const typedName = document.getElementById('of_name')?.value;
-            if (typedName && optionForm?.mode === 'log') suggestOptions(typedName);
+            if (typedName && optionForm?.mode === 'log' && !optionForm.date) suggestOptions(typedName);
 
             renderTodayStats(dateStr, getActualTDEE(dateStr));
         }
@@ -869,7 +871,7 @@
                 for (const [fn, arg] of [[renderCalendar, currentLogs], [updateMonthlySummary, currentLogs], [renderWeightChart, currentLogs], [renderWeeklySummary, undefined], [renderTodayTab, undefined], [renderPlanTab, undefined], [renderPlanWorkouts, undefined]]) {
                     try { arg !== undefined ? fn(arg) : fn(); } catch(e) { console.error(fn.name + ':', e); }
                 }
-                if (_activeModal && !_dayEditState && optionForm?.mode !== 'modal') {
+                if (_activeModal && !_dayEditState && optionForm?.mode !== 'modal' && !optionForm?.date) {
                     const m = document.getElementById('dayModal');
                     if (m && !m.classList.contains('hidden')) {
                         try { window.showDayDetails(_activeModal.year, _activeModal.month, _activeModal.day); } catch(e) {}
@@ -1029,11 +1031,12 @@
         }
 
         // ── Eating: each entry is just which option, which slot, and when ──
-        window.logEat = async (slot, optionId, fallback) => {
+        window.logEat = async (slot, optionId, fallback, date) => {
             if (!currentUser) return;
             const o = optionsById.get(optionId) ?? fallback;
             if (!o) return;
-            const data = { optionId, slot, date: todayStr(), userId: currentUser.uid, timestamp: serverTimestamp() };
+            const data = { optionId, slot, date: date || todayStr(), userId: currentUser.uid, timestamp: serverTimestamp() };
+            if (date) addFoodSlot = null;
             await dbOp(async () => {
                 validateWrite('eat_logs', data);
                 const ref = await addDoc(collection(db, 'eat_logs'), data);
@@ -1061,7 +1064,7 @@
             renderPlanTab();
             if (_activeModal && !document.getElementById('dayModal').classList.contains('hidden')) showDayDetails(_activeModal.year, _activeModal.month, _activeModal.day);
         };
-        window.openOptionForm      = (slot, onPlan = slot !== 'Extra') => { optionForm = { mode: 'log', slot, onPlan, meals: slot === 'Extra' ? ['Extra'] : [] }; rerenderForms(); };
+        window.openOptionForm      = (slot, onPlan = slot !== 'Extra', date) => { optionForm = { mode: 'log', slot, onPlan, date: date || undefined, meals: slot === 'Extra' ? ['Extra'] : [] }; rerenderForms(); };
         window.openPlanOptionForm  = editId => { optionForm = { mode: 'plan', editId }; rerenderForms(); };
         window.openModalOptionForm = editId => { optionForm = { mode: 'modal', editId }; rerenderForms(); };
         window.closeOptionForm     = () => { optionForm = null; rerenderForms(); };
@@ -1084,7 +1087,7 @@
             const f = optionForm;
             if (!f || f.mode !== 'log') return;
             optionForm = null;
-            await logEat(f.slot, id);
+            await logEat(f.slot, id, null, f.date);
             rerenderForms();
         };
 
@@ -1110,7 +1113,7 @@
             const opt = same || await saveOption(fields, f.editId);
             if (!opt) return;
             optionForm = null;
-            if (f.mode === 'log') await logEat(f.slot, opt.id, opt);
+            if (f.mode === 'log') await logEat(f.slot, opt.id, opt, f.date);
             else showToast(`${f.editId ? 'Updated' : 'Added'} ${name}`);
             rerenderForms();
         };
@@ -1204,9 +1207,11 @@
         };
 
         // ── Misc ───────────────────────────────────────────────────
-        window.closeDayModal = () => { document.getElementById('dayModal').classList.add('hidden'); _activeModal = null; if (optionForm?.mode === 'modal') optionForm = null; };
+        window.closeDayModal = () => { document.getElementById('dayModal').classList.add('hidden'); _activeModal = null; addFoodSlot = null; if (optionForm?.mode === 'modal' || optionForm?.date) optionForm = null; };
 
         let _dayEditState = null;
+        let addFoodSlot = null;    // day details: which meal the "Add food" panel is adding to
+        window.setAddFoodSlot = slot => { addFoodSlot = slot; if (_activeModal) showDayDetails(_activeModal.year, _activeModal.month, _activeModal.day); };
         let _activeModal  = null;
         window.editDayRow = (type, docId, year, month, day) => {
             if (type === 'sleep') {
@@ -1283,6 +1288,18 @@
                     ${o ? `<button onclick="openModalOptionForm('${o.id}')" class="text-[11px] text-slate-400 hover:text-indigo-600 shrink-0">Edit</button>` : ''}
                     <button onclick="undoLog('eat_logs','${l.id}')" class="text-[11px] text-slate-400 hover:text-rose-500 shrink-0">Remove</button>
                 </div>`);
+            }
+
+            // Add food to this day: pick the meal, then an option (or search / enter a new one).
+            if (!(optionForm?.date === dateStr)) {
+                const chip = s => `<button onclick="setAddFoodSlot('${s}')" class="px-2.5 py-1 rounded-full border text-xs font-semibold ${addFoodSlot === s ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-200 text-slate-500 hover:border-emerald-300'}">${s === 'Extra' ? 'Something else' : s}</button>`;
+                rows.push(addFoodSlot
+                    ? `<div class="p-3 bg-white border border-slate-200 rounded-xl space-y-2">
+                        <div class="flex items-center justify-between"><p class="text-sm font-semibold text-slate-800">Add food</p><button onclick="setAddFoodSlot(null)" class="text-xs text-slate-400 hover:text-slate-600">Cancel</button></div>
+                        <div class="flex flex-wrap gap-1.5">${SLOT_NAMES.map(chip).join('')}</div>
+                        <div class="flex flex-wrap gap-2">${optionButtons(addFoodSlot, dateStr)}</div>
+                    </div>`
+                    : `<button onclick="setAddFoodSlot('${MEAL_SLOTS.find(s => !eats.some(l => l.slot === s)) ?? 'Snack'}')" class="w-full py-2 border-2 border-dashed border-slate-200 rounded-xl text-xs font-semibold text-slate-500 hover:text-emerald-600 hover:border-emerald-300">+ Add food</button>`);
             }
 
             // Workout
@@ -1374,7 +1391,7 @@
                     </div>`;
                 }
             }
-            if (optionForm?.mode === 'modal') editFormHtml = `<div class="mb-2">${optionFormHtml()}</div>`;
+            if (optionForm?.mode === 'modal' || optionForm?.date === dateStr) editFormHtml = `<div class="mb-2">${optionFormHtml()}</div>`;
             document.getElementById('dayModalBody').innerHTML = editFormHtml + rows.join('');
             document.getElementById('dayModal').classList.remove('hidden');
         };
