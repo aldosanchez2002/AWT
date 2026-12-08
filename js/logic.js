@@ -11,6 +11,7 @@
 // Exercise logs are different: they record what you actually lifted, so each one keeps its own numbers.
 
 export const PROTEIN_TARGET = 160;
+export const SNACKS_PER_DAY = 3;
 export const FIBER_TARGET   = 38;
 
 // Where an eat log goes. `max` = how many per day the Today tab offers (Extra is unlimited).
@@ -18,7 +19,7 @@ export const SLOTS = [
     { name: 'Breakfast', start: 6,  end: 11, max: 1 },
     { name: 'Lunch',     start: 11, end: 17, max: 1 },
     { name: 'Dinner',    start: 17, end: 21, max: 1 },
-    { name: 'Snack',     max: 2 },
+    { name: 'Snack',     max: SNACKS_PER_DAY },
     { name: 'Extra',     max: Infinity },
 ];
 export const SLOT_NAMES = SLOTS.map(s => s.name);
@@ -157,7 +158,7 @@ export function uniqueOptionName(name, cal, options = []) {
     return candidate;
 }
 
-// Daily min–max if you eat one on-plan option per meal and two snacks. Each metric's range is independent.
+// Daily min–max if you eat one on-plan option per meal plus your daily snacks. Each metric's range is independent.
 export function planRange(options = []) {
     const r = { cal: [0, 0], protein: [0, 0], fiber: [0, 0] };
     const add = (slot, times) => {
@@ -170,7 +171,7 @@ export function planRange(options = []) {
         }
     };
     MEAL_SLOTS.forEach(s => add(s, 1));
-    add('Snack', 2);
+    add('Snack', SNACKS_PER_DAY);
     for (const k of Object.keys(r)) r[k] = r[k].map(Math.round);
     return r;
 }

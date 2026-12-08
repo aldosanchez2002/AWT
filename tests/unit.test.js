@@ -5,7 +5,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    PROTEIN_TARGET, SLOT_NAMES,
+    PROTEIN_TARGET, SNACKS_PER_DAY, SLOT_NAMES,
     dateKey, ymd, padDate, normalizeLog, calcDayTotals,
     exerciseHistory, lastSession, prefill, exerciseText, exerciseLogId,
     baseTdee, exerciseBurn, dayBurn, weightOn, exerciseIdsOf, optionBurn, intensityOf,
@@ -153,17 +153,18 @@ describe('uniqueOptionName', () => {
 });
 
 describe('planRange', () => {
-    test('one of each meal plus two snacks, on-plan and active only', () => {
+    test('one of each meal plus the daily snacks, on-plan and active only', () => {
         const r = planRange(ALL);
-        // breakfast 300–680, lunch 715, dinner 555, snacks 2×(95–300)
-        assert.deepEqual(r.cal, [300 + 715 + 555 + 2 * 95, 680 + 715 + 555 + 2 * 300]);
-        assert.deepEqual(r.protein, [36 + 77 + 44 + 0, 45 + 77 + 44 + 2 * 36]);
-        assert.deepEqual(r.fiber, [0 + 22 + 6 + 0, 8 + 22 + 6 + 2 * 4]);
+        // breakfast 300–680, lunch 715, dinner 555, snacks 3×(95–300)
+        assert.equal(SNACKS_PER_DAY, 3);
+        assert.deepEqual(r.cal, [300 + 715 + 555 + 3 * 95, 680 + 715 + 555 + 3 * 300]);
+        assert.deepEqual(r.protein, [36 + 77 + 44 + 0, 45 + 77 + 44 + 3 * 36]);
+        assert.deepEqual(r.fiber, [0 + 22 + 6 + 0, 8 + 22 + 6 + 3 * 4]);
     });
     test('the current plan with typical snacks meets protein and fiber targets', () => {
         const r = planRange([eggs, chicken, dinner, yogurt, apple]);
         assert.ok(r.protein[1] >= PROTEIN_TARGET);
-        assert.equal(r.fiber[1], 8 + 22 + 6 + 8);
+        assert.equal(r.fiber[1], 8 + 22 + 6 + 3 * 4);
     });
 });
 

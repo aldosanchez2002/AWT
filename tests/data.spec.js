@@ -64,10 +64,10 @@ test('Plan tab lists options by meal with the daily range', async ({ page }) => 
     const plan = page.locator('#plan-meals');
     for (const g of ['Breakfast', 'Lunch', 'Dinner', 'Snack', 'Archived']) await expect(plan.getByText(g, { exact: true })).toBeVisible();
     await expect(plan.getByText('3 options · 715–795 cal')).toBeVisible();
-    await expect(plan.getByText('1,620–2,270 cal')).toBeVisible();
-    await expect(plan.getByText('142–188g protein')).toBeVisible();
-    await expect(plan.getByText('28–44g fiber')).toBeVisible();
-    await expect(page.locator('#goal-cal-range')).toHaveText('1,620–2,270');
+    await expect(plan.getByText('1,645–2,390 cal')).toBeVisible();
+    await expect(plan.getByText('142–199g protein')).toBeVisible();
+    await expect(plan.getByText('28–48g fiber')).toBeVisible();
+    await expect(page.locator('#goal-cal-range')).toHaveText('1,645–2,390');
     await expect(page.locator('#tab-plan').getByText('Daily Drink')).toHaveCount(0);
 });
 
@@ -403,4 +403,14 @@ test('saving weight and sleep shows the confirmation, not an error', async ({ pa
     await page.locator('#sleepInput ~ button', { hasText: 'Save' }).click();
     await expect(page.locator('#toast')).toContainText('Sleep logged!');
     await expect(page.locator('#completed-list')).toContainText('7.5 hrs');
+});
+
+test('three snacks a day are offered', async ({ page }) => {
+    await openApp(page);
+    await converted(page);
+    for (const n of [1, 2, 3]) {
+        await card(page, `Snack ${n}`).getByRole('button', { name: '✓ Apple' }).click();
+        await expect(page.locator('#completed-list')).toContainText(`Snack ${n}`);
+    }
+    await expect(card(page, 'Snack 4')).toHaveCount(0);
 });

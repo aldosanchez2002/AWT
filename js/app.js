@@ -2,7 +2,7 @@
         import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, collection, addDoc, doc, setDoc, onSnapshot, serverTimestamp, query, where, deleteDoc, writeBatch, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
         import {
-            PROTEIN_TARGET, FIBER_TARGET, SLOTS, SLOT_NAMES, MEAL_SLOTS, MEAL_NOTES,
+            PROTEIN_TARGET, FIBER_TARGET, SNACKS_PER_DAY, SLOTS, SLOT_NAMES, MEAL_SLOTS, MEAL_NOTES,
             dateKey, ymd, todayStr, parseDateKey, getLogDate, getMillis, normalizeLog,
             calcDayTotals as calcTotals, fmtNet, average, validateWrite,
             macrosOf, indexById, optionDocId, optionsForSlot, searchOptions, uniqueOptionName, planRange, slugify,
@@ -511,7 +511,7 @@
                 el.innerHTML = (sections.length ? sections.join('') : '<p class="text-xs text-slate-400 italic">No options yet.</p>') + addForm + `
                     <div class="bg-slate-50 rounded-xl p-3 border border-slate-200">
                         <div class="flex justify-between items-center">
-                            <span class="text-sm font-bold text-slate-800">Daily total <span class="text-xs font-normal text-slate-400">(min–max: 3 meals + 2 snacks, on plan)</span></span>
+                            <span class="text-sm font-bold text-slate-800">Daily total <span class="text-xs font-normal text-slate-400">(min–max: 3 meals + ${SNACKS_PER_DAY} snacks, on plan)</span></span>
                             <div class="text-right shrink-0 ml-3">
                                 <span class="text-sm font-bold text-slate-800">${fmtRange(r.cal, ' cal')}</span>
                                 <span class="text-xs text-slate-500 block">${fmtRange(r.protein, 'g protein')}</span>
