@@ -1182,8 +1182,6 @@
                 const ref = doc(db, 'sleep_logs', docId);
                 validateWrite('sleep_logs', { hours, date: dateStr, userId: currentUser.uid });
                 await setDoc(ref, { hours, date: dateStr, userId: currentUser.uid, timestamp: serverTimestamp() });
-                const sleepEl = document.getElementById('sleepInput');
-                if (sleepEl) sleepEl.value = '';
                 showToast("Sleep logged!", () => deleteDoc(ref));
             } catch(e) { showToast("DB Error: " + e.message); }
             finally { isSavingSleep = false; }
@@ -1200,7 +1198,6 @@
                 const ref = doc(db, 'weight_logs', docId);
                 validateWrite('weight_logs', { weight, date: dateStr, userId: currentUser.uid });
                 await setDoc(ref, { weight, date: dateStr, userId: currentUser.uid, timestamp: serverTimestamp() });
-                document.getElementById('weightInput').value = '';
                 showToast("Weight logged!", () => deleteDoc(ref));
             } catch(e) { showToast("DB Error: " + e.message); }
             finally { isSavingWeight = false; }

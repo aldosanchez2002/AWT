@@ -388,3 +388,19 @@ test('workouts converted before burn was calculated get upgraded once', async ({
     await page.getByRole('button', { name: 'Cardio' }).click();
     await expect(page.locator('[id$="_ex_jog_dist"]')).toHaveValue('2');
 });
+
+test('saving weight and sleep shows the confirmation, not an error', async ({ page }) => {
+    await openApp(page);
+    await converted(page);
+    await page.fill('#weightInput', '224.8');
+    await page.locator('#weightInput ~ button', { hasText: 'Save' }).click();
+    await expect(page.locator('#toast')).toContainText('Weight logged!');
+    await expect(page.locator('#toast')).not.toContainText('Error');
+    expect(Object.values(await docs(page, 'weight_logs')).map(w => w.weight)).toEqual([224.8]);
+    await expect(page.locator('#completed-list')).toContainText('224.8 lbs');
+
+    await page.fill('#sleepInput', '7.5');
+    await page.locator('#sleepInput ~ button', { hasText: 'Save' }).click();
+    await expect(page.locator('#toast')).toContainText('Sleep logged!');
+    await expect(page.locator('#completed-list')).toContainText('7.5 hrs');
+});
